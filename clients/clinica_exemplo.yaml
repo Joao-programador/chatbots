@@ -1,0 +1,33 @@
+clinic:
+  name: "Clínica Sorriso & Estética"
+  address: "Av. Paulista, 1000 - Bela Vista, São Paulo - SP"
+  phone: "5511999990000"
+  notification_phone: "5511999991111"
+  business_hours: "Segunda a Sexta, das 08h às 19h. Sábado, das 08h às 13h."
+  tone_of_voice: "Cordial, acolhedor, objetivo e profissional."
+  cancellation_policy: "Avisar com no mínimo 24 horas de antecedência."
+  payment_methods:
+    - "Pix"
+    - "Cartão de crédito em até 6x sem juros"
+    - "Cartão de débito"
+    - "Dinheiro"
+
+services:
+  - name: "Limpeza Dental (Profilaxia)"
+    description: "Remoção de placa bacteriana, tártaro e polimento dental."
+    price: 180.00
+  - name: "Clareamento Dental a Laser"
+    description: "Tratamento estético para clarear os dentes em consultório."
+    price: 850.00
+  - name: "Aplicação de Botox"
+    description: "Harmonização facial para suavizar linhas de expressão."
+    price: null # Preço sob avaliação personalizada
+  - name: "Preenchimento Labial"
+    description: "Definição de contorno e volume com ácido hialurônico."
+    price: null # Preço sob avaliação personalizada
+
+prohibited_topics:
+  - "Diagnósticos médicos ou odontológicos"
+  - "Prescrição de medicamentos"
+  - "Garantia de resultados definitivos"
+  - "Promessas de tratamentos milagrosos"

@@ -1,0 +1,47 @@
+# ROADMAP — Chatbot de Atendimento via WhatsApp com IA
+
+## Visão Geral
+MVP de uma agência de automação para atendimento de clínicas (estética/odontológica) via WhatsApp com IA no Brasil.
+
+## Fases do Projeto
+
+- [ ] **Fase 1: Esqueleto do Projeto** (Em andamento)
+  - [x] Definição de requisitos e alinhamento inicial
+  - [ ] Passo 1.1: Ambiente virtual (venv), segurança (.env, .gitignore) e dependências
+  - [ ] Passo 1.2: Estrutura modular de pastas e app/config.py
+  - [ ] Passo 1.3: FastAPI, rota /health e Dashboard visual de status
+  - [ ] Passo 1.4: Testes automatizados (pytest), ruff e Git inicial
+
+- [ ] **Fase 2: Cérebro no Terminal**
+  - [ ] Interface abstrata LLMProvider
+  - [ ] Implementação Gemini (gemini-2.5-flash / gemini-3.8-flash)
+  - [ ] Carregamento e validação de clientes/<nome>.yaml
+  - [ ] Prompt builder com proteção contra alucinação e prompt injection
+  - [ ] Simulador scripts/chat_cli.py
+
+- [ ] **Fase 3: Banco de Dados e Gestão de Leads**
+  - [ ] SQLAlchemy (SQLite local / Postgres em produção)
+  - [ ] Modelos de dados (Lead, Conversation, Message)
+  - [ ] Coleta progressiva de dados e exportação de leads (CSV)
+
+- [ ] **Fase 4: Transbordo Humano (Handoff) e Pausa**
+  - [ ] Detecção de intenção de transbordo (reclamação, dor, negociação, pedido de atendente)
+  - [ ] Pausa automática na intervenção humana (fromMe)
+  - [ ] Comando de reativação
+
+- [ ] **Fase 5: Suíte de Avaliação Automatizada**
+  - [ ] 20 cenários de teste simulados (armadilhas médicas, preço fantasma, jailbreak)
+  - [ ] Garantia de 100% de acerto nas restrições
+
+- [ ] **Fase 6: Integração WhatsApp (Evolution API)**
+  - [ ] Interface WhatsAppGateway e implementação EvolutionGateway
+  - [ ] Webhook seguro com validação de segredo
+  - [ ] Debounce de mensagens e transcrição de áudio
+
+- [ ] **Fase 7: Deploy em Produção na Nuvem**
+  - [ ] Configuração para Railway/Render via GitHub
+  - [ ] Variáveis de ambiente de produção e Postgres
+
+- [ ] **Fase 8: Endurecimento e Operação**
+  - [ ] Rate limiting e mascaramento de dados (LGPD)
+  - [ ] Manual de operação e checklist de onboard em 1 dia

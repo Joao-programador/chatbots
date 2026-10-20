@@ -1,0 +1,37 @@
+"""Automated tests for the health check and home endpoints."""
+
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_check_endpoint():
+    """Test that the /health endpoint returns 200 and expected payload."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert data["app"] == "clinic-whatsapp-bot"
+    assert data["version"] == "0.1.0"
+    assert data["environment"] == settings.environment
+    assert data["active_client"] == settings.active_client
+    assert data["llm_provider"] == settings.llm_provider
+
+
+def test_home_page_endpoint():
+    """Test that the home page returns 200 and renders the HTML dashboard."""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "Chatbot WhatsApp Clínicas" in response.text
+    assert "Servidor Ativo" in response.text
+
+
+def test_active_client_yaml_exists():
+    """Test that the active client YAML file defined in settings actually exists."""
+    assert settings.client_yaml_path.exists(), (
+        f"Client YAML not found at {settings.client_yaml_path}"
+    )

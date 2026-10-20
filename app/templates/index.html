@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel do Servidor — Chatbot Clínicas</title>
+  <!-- Tailwind CSS via CDN (Zero Node.js) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- HTMX via CDN -->
+  <script src="https://unpkg.com/htmx.org@1.9.11"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-6 selection:bg-emerald-500 selection:text-black">
+  <div class="max-w-xl w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-8 shadow-2xl backdrop-blur-xl">
+    
+    <!-- Header -->
+    <div class="flex items-center justify-between pb-6 border-b border-slate-800/80">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="text-xs font-semibold tracking-wider uppercase text-emerald-400">Servidor Ativo</span>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-white mt-1">Chatbot WhatsApp Clínicas</h1>
+        <p class="text-xs text-slate-400">MVP Agência — Atendimento com IA</p>
+      </div>
+      <div class="px-3 py-1 bg-slate-800 border border-slate-700/60 rounded-full text-xs font-mono text-slate-300">
+        v{{ version }}
+      </div>
+    </div>
+
+    <!-- Status Cards Grid -->
+    <div class="grid grid-cols-2 gap-3 my-6">
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
+        <span class="text-xs text-slate-400 font-medium">Ambiente</span>
+        <p class="text-sm font-semibold text-emerald-400 mt-0.5 capitalize">{{ environment }}</p>
+      </div>
+
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
+        <span class="text-xs text-slate-400 font-medium">Cliente Ativo</span>
+        <p class="text-sm font-semibold text-sky-400 mt-0.5 truncate">{{ active_client }}</p>
+      </div>
+
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
+        <span class="text-xs text-slate-400 font-medium">Provedor IA</span>
+        <p class="text-sm font-semibold text-amber-400 mt-0.5 uppercase">{{ llm_provider }}</p>
+      </div>
+
+      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
+        <span class="text-xs text-slate-400 font-medium">Banco de Dados</span>
+        <p class="text-sm font-semibold text-indigo-400 mt-0.5">SQLite (Local)</p>
+      </div>
+    </div>
+
+    <!-- HTMX Live Check Section -->
+    <div class="bg-slate-950/80 rounded-xl p-4 border border-slate-800/80">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-xs font-medium text-slate-300">Diagnóstico em Tempo Real</span>
+        <button 
+          hx-get="/health" 
+          hx-target="#health-output" 
+          hx-swap="innerHTML"
+          class="text-xs font-semibold px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm">
+          <span>Verificar /health</span>
+        </button>
+      </div>
+      <div id="health-output" class="text-xs font-mono bg-slate-900 p-3 rounded-lg text-slate-400 border border-slate-800">
+        Clique no botão acima para testar o endpoint /health via HTMX.
+      </div>
+    </div>
+
+    <!-- Quick Links Footer -->
+    <div class="flex items-center justify-between pt-6 mt-6 border-t border-slate-800/80 text-xs text-slate-400">
+      <a href="/docs" target="_blank" class="hover:text-emerald-400 transition-colors flex items-center gap-1 underline underline-offset-4">
+        Documentação Swagger (/docs) ↗
+      </a>
+      <a href="/health" target="_blank" class="hover:text-emerald-400 transition-colors flex items-center gap-1 underline underline-offset-4">
+        JSON Puro (/health) ↗
+      </a>
+    </div>
+
+  </div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Ambiente virtual Python
+venv/
+.venv/
+env/
+
+# Arquivos de ambiente e segredos (NUNCA enviar ao GitHub!)
+.env
+.env.local
+*.env
+
+# Cache do Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Bancos de dados locais
+*.sqlite3
+*.db
+
+# Cache de ferramentas de teste e linters
+.pytest_cache/
+.ruff_cache/
+
+# IDEs
+.vscode/
+.idea/
