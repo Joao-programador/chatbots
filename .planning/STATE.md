@@ -1,15 +1,16 @@
 # Estado Atual do Projeto
 
 **Data:** 2026-10-20  
-**Fase Atual:** Fase 1 — Esqueleto do Projeto  
-**Passo Atual:** Passo 1.3 — Servidor Web e Interface de Status (Concluído)  
-**Status:** Aguardando validação do usuário para avançar para o Passo 1.4  
+**Fase Atual:** Fase 2 — Cérebro no Terminal  
+**Passo Atual:** Passo 2.2 — Schema JSON, Prompt Builder e Parser (Concluído)  
+**Status:** Aguardando validação do usuário para avançar para o Passo 2.3  
 
 ## Últimas Ações Realizadas
-- Criado o arquivo `app/main.py` com o aplicativo FastAPI.
-- Implementado o endpoint `GET /health` retornando o status do sistema em JSON.
-- Criada a interface visual `GET /` em `app/templates/index.html` usando Python + Jinja2 + HTMX + Tailwind CSS (via CDN, zero Node.js).
-- Verificado via teste unitário rápido que ambas as rotas retornam código HTTP 200 (OK).
+- Criado o contrato JSON [app/bot/schemas.py](app/bot/schemas.py) (`LeadFields` e `BotResponse`).
+- Criado o construtor de prompt blindado [app/bot/prompt_builder.py](app/bot/prompt_builder.py) incorporando as regras do YAML, proibição de invenção de preços, bloqueio médico, coleta de 1 dado por vez e proteção contra prompt injection.
+- Criado o parser e fallback seguro [app/bot/parser.py](app/bot/parser.py).
+- Criada a suíte de testes [tests/test_prompt_and_parser.py](tests/test_prompt_and_parser.py).
+- Rodado `pytest` (11 testes 100% verdes) e `ruff` (zero erros).
 
 ## Próximo Passo
-- Passo 1.4: Criação do teste automatizado formal (`tests/test_health.py`), execução do `pytest` e `ruff`, inicialização do Git com commit e push para o GitHub, e inicialização do servidor em segundo plano com link clicável.
+- Passo 2.3: Interface abstrata `LLMProvider` e implementação do `GeminiProvider` via SDK `google-genai` com `gemini-3.8-flash`.

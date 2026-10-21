@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # LLM Settings
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: str = Field(default="", description="Google AI Studio API key")
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     anthropic_api_key: str = Field(default="", description="Anthropic API key")
 
     # Database

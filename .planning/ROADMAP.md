@@ -5,12 +5,12 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
 
 ## Fases do Projeto
 
-- [ ] **Fase 1: Esqueleto do Projeto** (Em andamento)
+- [x] **Fase 1: Esqueleto do Projeto** (Concluída)
   - [x] Definição de requisitos e alinhamento inicial
-  - [ ] Passo 1.1: Ambiente virtual (venv), segurança (.env, .gitignore) e dependências
-  - [ ] Passo 1.2: Estrutura modular de pastas e app/config.py
-  - [ ] Passo 1.3: FastAPI, rota /health e Dashboard visual de status
-  - [ ] Passo 1.4: Testes automatizados (pytest), ruff e Git inicial
+  - [x] Passo 1.1: Ambiente virtual (venv), segurança (.env, .gitignore) e dependências
+  - [x] Passo 1.2: Estrutura modular de pastas e app/config.py
+  - [x] Passo 1.3: FastAPI, rota /health e Dashboard visual de status
+  - [x] Passo 1.4: Testes automatizados (pytest), ruff, Git e servidor ativo
 
 - [ ] **Fase 2: Cérebro no Terminal**
   - [ ] Interface abstrata LLMProvider
