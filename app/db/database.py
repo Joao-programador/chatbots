@@ -1,4 +1,4 @@
-"""Database connection and session factory using SQLAlchemy."""
+"""Database connection and session factory using SQLAlchemy (SQLite in dev, PostgreSQL in cloud prod)."""
 
 from typing import Generator
 
@@ -7,13 +7,28 @@ from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from app.config import settings
 
+
+def normalize_database_url(url: str) -> str:
+    """Normalize DATABASE_URL for SQLAlchemy 2.0 compatibility on Railway/Render.
+
+    Cloud providers often emit 'postgres://user:pass@host/db', which SQLAlchemy 2.0
+    requires to be 'postgresql://user:pass@host/db'.
+    """
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return cleaned.replace("postgres://", "postgresql://", 1)
+    return cleaned
+
+
+normalized_db_url = normalize_database_url(settings.database_url)
+
 # Determine connect_args based on database type (SQLite needs check_same_thread=False)
 connect_args = {}
-if settings.database_url.startswith("sqlite"):
+if normalized_db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 
 engine = create_engine(
-    settings.database_url,
+    normalized_db_url,
     connect_args=connect_args,
     pool_pre_ping=True,
 )

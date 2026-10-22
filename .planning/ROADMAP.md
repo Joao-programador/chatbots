@@ -41,9 +41,9 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Webhook seguro `POST /webhook/evolution` com validação de segredo
   - [x] Debounce de mensagens em rajada e download/transcrição de áudio
 
-- [ ] **Fase 7: Deploy em Produção na Nuvem**
-  - [ ] Configuração para Railway/Render via GitHub
-  - [ ] Variáveis de ambiente de produção e Postgres
+- [x] **Fase 7: Deploy em Produção na Nuvem** (Concluída)
+  - [x] Configuração para Railway (`railway.json`, `Procfile`) e Render (`render.yaml`) via GitHub
+  - [x] Normalização automática de `DATABASE_URL` e driver `psycopg2-binary` para PostgreSQL
 
 - [ ] **Fase 8: Endurecimento e Operação**
   - [ ] Rate limiting e mascaramento de dados (LGPD)
