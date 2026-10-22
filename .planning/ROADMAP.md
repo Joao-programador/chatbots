@@ -26,10 +26,10 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Passo 3.3: Orquestrador persistente no banco de dados e teste de aceitação
   - [x] Passo 3.4: Exportação de leads (CSV Excel UTF-8 BOM), script CLI e tabela ao vivo no painel Web
 
-- [ ] **Fase 4: Transbordo Humano (Handoff) e Pausa**
-  - [ ] Detecção de intenção de transbordo (reclamação, dor, negociação, pedido de atendente)
-  - [ ] Pausa automática na intervenção humana (fromMe)
-  - [ ] Comando de reativação
+- [x] **Fase 4: Transbordo Humano (Handoff) e Pausa** (Concluída)
+  - [x] Passo 4.1: Detector determinístico de gatilhos (dor/urgência, reclamação, atendente, desconto)
+  - [x] Passo 4.2: Pausa automática na intervenção humana (fromMe) e comando de reativação (#reativar)
+  - [x] Passo 4.3: Controles interativos no simulador Web (HTMX) e suíte de testes de transbordo
 
 - [ ] **Fase 5: Suíte de Avaliação Automatizada**
   - [ ] 20 cenários de teste simulados (armadilhas médicas, preço fantasma, jailbreak)

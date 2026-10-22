@@ -159,32 +159,97 @@
         </div>
       </div>
 
+      <!-- Barra de Ações Rápidas & Teste de Transbordo (Fase 4) -->
+      <div class="px-4 py-2.5 bg-slate-900/90 border-t border-slate-800/80">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Testar Gatilhos de Transbordo (F4):</span>
+          <button 
+            type="button" 
+            onclick="sendQuickMessage('#reativar', true)"
+            class="text-[10px] bg-emerald-950 text-emerald-300 hover:bg-emerald-900 border border-emerald-800/80 px-2 py-0.5 rounded cursor-pointer transition">
+            ▶️ Reativar (#reativar)
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button 
+            type="button" 
+            onclick="sendQuickMessage('Estou com dor insuportável e está sangrando muito!')"
+            class="text-[10px] bg-slate-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
+            🚨 Urgência / Dor
+          </button>
+          <button 
+            type="button" 
+            onclick="sendQuickMessage('Péssimo atendimento, quero fazer uma reclamação no Procon!')"
+            class="text-[10px] bg-slate-800 hover:bg-amber-950 hover:text-amber-300 hover:border-amber-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
+            😡 Reclamação
+          </button>
+          <button 
+            type="button" 
+            onclick="sendQuickMessage('Quero falar com uma atendente humana da recepção')"
+            class="text-[10px] bg-slate-800 hover:bg-sky-950 hover:text-sky-300 hover:border-sky-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
+            👤 Falar com Humano
+          </button>
+          <button 
+            type="button" 
+            onclick="sendQuickMessage('Achei caro, vocês fazem algum desconto à vista no Pix?')"
+            class="text-[10px] bg-slate-800 hover:bg-purple-950 hover:text-purple-300 hover:border-purple-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
+            💰 Desconto / Negociação
+          </button>
+        </div>
+      </div>
+
       <!-- Barra de Input com HTMX -->
       <div class="p-3 bg-slate-900 border-t border-slate-800">
         <form 
+          id="chat-form"
           hx-post="/chat" 
           hx-target="#chat-messages" 
           hx-swap="beforeend"
-          hx-on::after-request="this.reset(); document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight; htmx.ajax('GET', '/leads', '#leads-container');"
-          class="flex items-center gap-2">
-          <input 
-            type="text" 
-            name="message" 
-            placeholder="Digite como se fosse um paciente..." 
-            required 
-            autocomplete="off"
-            class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 transition-colors">
-          <button 
-            type="submit" 
-            class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
-            <span>Enviar</span>
-            <span>➤</span>
-          </button>
+          hx-on::after-request="this.reset(); document.getElementById('from-me-toggle').checked = false; document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight; htmx.ajax('GET', '/leads', '#leads-container');"
+          class="space-y-2">
+          
+          <div class="flex items-center gap-2">
+            <input 
+              id="message-input"
+              type="text" 
+              name="message" 
+              placeholder="Digite como paciente (ou como recepcionista se marcar abaixo)..." 
+              required 
+              autocomplete="off"
+              class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 transition-colors">
+            <button 
+              type="submit" 
+              class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
+              <span>Enviar</span>
+              <span>➤</span>
+            </button>
+          </div>
+
+          <!-- Opção fromMe (Intervenção da Recepção) -->
+          <div class="flex items-center justify-between px-1">
+            <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer select-none">
+              <input 
+                id="from-me-toggle"
+                type="checkbox" 
+                name="from_me" 
+                value="true" 
+                class="w-3.5 h-3.5 rounded bg-slate-950 border-slate-700 text-indigo-600 focus:ring-0 cursor-pointer">
+              <span>Enviar como <strong>Recepcionista da Clínica</strong> (<code class="text-indigo-400">fromMe</code> — pausa automática)</span>
+            </label>
+            <span class="text-[10px] text-slate-400">Sincroniza com Leads ao lado</span>
+          </div>
         </form>
-        <p class="text-[10px] text-slate-400 text-center mt-2">
-          Ao terminar de qualificar um lead, a tabela ao lado se atualiza automaticamente!
-        </p>
       </div>
+
+      <script>
+        function sendQuickMessage(text, isFromMe = false) {
+          const input = document.getElementById('message-input');
+          const fromMeToggle = document.getElementById('from-me-toggle');
+          input.value = text;
+          fromMeToggle.checked = isFromMe;
+          htmx.trigger('#chat-form', 'submit');
+        }
+      </script>
 
     </div>
 

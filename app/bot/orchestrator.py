@@ -1,4 +1,4 @@
-"""Conversation orchestrator managing persistent database state, history, opt-out, and leads."""
+"""Conversation orchestrator managing persistent database state, history, opt-out, handoff, and leads."""
 
 import logging
 from typing import Callable
@@ -6,6 +6,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app.bot.clinic_config import ClinicConfig, load_clinic_config
+from app.bot.handoff import detect_handoff_trigger, is_reactivation_command
 from app.bot.parser import get_safe_fallback_response, parse_bot_response
 from app.bot.prompt_builder import build_system_prompt
 from app.bot.schemas import BotResponse, LeadFields
@@ -23,7 +24,7 @@ OPT_OUT_KEYWORDS = {"parar", "sair", "cancelar", "optout", "opt-out", "pare", "n
 
 
 class ConversationOrchestrator:
-    """Orchestrates conversations, LLM calls, retries, and database persistence."""
+    """Orchestrates conversations, LLM calls, retries, handoff triggers, and database persistence."""
 
     def __init__(
         self,
@@ -62,15 +63,17 @@ class ConversationOrchestrator:
         session_id: str = "default",
         user_phone: str | None = None,
         external_message_id: str | None = None,
+        from_me: bool = False,
         db: Session | None = None,
     ) -> BotResponse:
-        """Process incoming user message through the database-backed pipeline.
+        """Process incoming message (from patient or clinic staff) through the pipeline.
 
         Args:
-            user_text: Raw message text from user.
+            user_text: Raw message text.
             session_id: Unique identifier for conversation.
             user_phone: Phone number of the patient.
             external_message_id: WhatsApp message ID for idempotency.
+            from_me: True if message was sent by clinic staff from the clinic's WhatsApp.
             db: Optional active database session.
 
         Returns:
@@ -90,8 +93,46 @@ class ConversationOrchestrator:
             )
 
             cleaned_text = user_text.strip()
+            current_lead = LeadFields(
+                name=conv.lead.name if conv.lead else None,
+                phone=conv.lead.phone if conv.lead else user_phone,
+                phone_confirmed=conv.lead.phone_confirmed if conv.lead else False,
+                desired_service=conv.lead.desired_service if conv.lead else None,
+            )
 
-            # 1. Check for reset command
+            # 1. Check for staff reactivation command (#reativar, /reativar, etc.)
+            if is_reactivation_command(cleaned_text):
+                self.reset_session(session_id, db=db)
+                return BotResponse(
+                    reply="🤖 Atendimento automático reativado! O assistente virtual voltou a responder este contato.",
+                    intent="greeting",
+                    lead_fields=current_lead,
+                    handoff=False,
+                    handoff_reason=None,
+                )
+
+            # 2. Check for human staff intervention (fromMe=True on WhatsApp)
+            if from_me:
+                repo.update_conversation_status(
+                    conv.id,
+                    status="human",
+                    handoff_reason="human_intervention_from_me",
+                )
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="model",
+                    content=cleaned_text,
+                    external_message_id=external_message_id,
+                )
+                return BotResponse(
+                    reply="",
+                    intent="handoff",
+                    lead_fields=current_lead,
+                    handoff=True,
+                    handoff_reason="human_intervention_from_me",
+                )
+
+            # 3. Check for simulator reset command
             if cleaned_text.lower() in {"reiniciar", "reset", "inicio", "início"}:
                 self.reset_session(session_id, db=db)
                 return BotResponse(
@@ -101,19 +142,16 @@ class ConversationOrchestrator:
                     handoff=False,
                 )
 
-            # 2. Check if contact previously opted out
+            # 4. Check if contact previously opted out
             if conv.status == "opted_out":
                 return BotResponse(
                     reply="Seu atendimento está pausado devido ao pedido de encerramento. Se desejar reiniciar, basta digitar 'reiniciar'.",
                     intent="opt_out",
-                    lead_fields=LeadFields(
-                        name=conv.lead.name if conv.lead else None,
-                        phone=conv.lead.phone if conv.lead else user_phone,
-                    ),
+                    lead_fields=current_lead,
                     handoff=False,
                 )
 
-            # 3. Check for immediate opt-out keywords
+            # 5. Check for immediate opt-out keywords
             words = set(cleaned_text.lower().split())
             is_optout = bool(words & OPT_OUT_KEYWORDS) or any(
                 phrase in cleaned_text.lower() for phrase in ["parar", "cancelar atendimento", "sair", "não quero mais"]
@@ -126,28 +164,61 @@ class ConversationOrchestrator:
                 return BotResponse(
                     reply=reply_text,
                     intent="opt_out",
-                    lead_fields=LeadFields(
-                        name=conv.lead.name if conv.lead else None,
-                        phone=conv.lead.phone if conv.lead else user_phone,
-                    ),
+                    lead_fields=current_lead,
                     handoff=False,
                 )
 
-            # 4. Check if conversation was already handed off to a human
+            # 6. Check if conversation is already paused for a human agent
             if conv.status == "human":
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="user",
+                    content=cleaned_text,
+                    external_message_id=external_message_id,
+                )
                 return BotResponse(
                     reply="Este atendimento já foi transferido para um atendente da nossa equipe humana. Aguarde um instante que entraremos em contato!",
                     intent="handoff",
-                    lead_fields=LeadFields(
-                        name=conv.lead.name if conv.lead else None,
-                        phone=conv.lead.phone if conv.lead else user_phone,
-                        desired_service=conv.lead.desired_service if conv.lead else None,
-                    ),
+                    lead_fields=current_lead,
                     handoff=True,
                     handoff_reason=conv.handoff_reason or "already_handed_off",
                 )
 
-            # 5. Persist user message to database
+            # 7. Check deterministic handoff triggers (pain/urgency, complaint, human request, discount)
+            trigger = detect_handoff_trigger(cleaned_text)
+            if trigger.triggered and trigger.reply and trigger.reason:
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="user",
+                    content=cleaned_text,
+                    external_message_id=external_message_id,
+                )
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="model",
+                    content=trigger.reply,
+                )
+                repo.update_conversation_status(
+                    conv.id,
+                    status="human",
+                    handoff_reason=trigger.reason,
+                )
+                self.lead_service.notification_service.notify_handoff(
+                    clinic_config=self.clinic_config,
+                    user_phone=current_lead.phone,
+                    reason=trigger.reason,
+                    last_message=cleaned_text,
+                    patient_name=current_lead.name,
+                )
+                return BotResponse(
+                    reply=trigger.reply,
+                    intent="handoff",
+                    lead_fields=current_lead,
+                    handoff=True,
+                    handoff_reason=trigger.reason,
+                )
+
+            # 8. Persist user message to database
             repo.add_message(
                 conversation_id=conv.id,
                 role="user",
@@ -155,18 +226,11 @@ class ConversationOrchestrator:
                 external_message_id=external_message_id,
             )
 
-            # Load recent messages and lead state from DB
+            # Load recent messages from DB
             recent_db_messages = repo.get_recent_messages(conv.id, limit=MAX_HISTORY_MESSAGES)
             is_first_message = len(recent_db_messages) <= 1
 
-            current_lead = LeadFields(
-                name=conv.lead.name if conv.lead else None,
-                phone=conv.lead.phone if conv.lead else user_phone,
-                phone_confirmed=conv.lead.phone_confirmed if conv.lead else False,
-                desired_service=conv.lead.desired_service if conv.lead else None,
-            )
-
-            # 6. Build system prompt
+            # 9. Build system prompt
             system_prompt = build_system_prompt(
                 clinic_config=self.clinic_config,
                 current_lead=current_lead,
@@ -177,21 +241,21 @@ class ConversationOrchestrator:
             # Convert database messages to LLMMessage
             llm_messages = [LLMMessage(role=m.role, content=m.content) for m in recent_db_messages]
 
-            # 7. Call LLM with retry
+            # 10. Call LLM with retry
             bot_response = self._call_llm_with_retry(
                 system_instruction=system_prompt,
                 messages=llm_messages,
                 current_lead=current_lead,
             )
 
-            # 8. Persist assistant reply to database
+            # 11. Persist assistant reply to database
             repo.add_message(
                 conversation_id=conv.id,
                 role="model",
                 content=bot_response.reply,
             )
 
-            # 9. Update lead qualification in database and check completion
+            # 12. Update lead qualification in database and check completion
             self.lead_service.process_qualification_turn(
                 repository=repo,
                 conversation_id=conv.id,
@@ -199,21 +263,29 @@ class ConversationOrchestrator:
                 lead_fields=bot_response.lead_fields,
             )
 
-            # 10. Handle handoff state
+            # 13. Handle LLM-triggered handoff state
             if bot_response.handoff:
+                reason = bot_response.handoff_reason or "llm_handoff"
                 repo.update_conversation_status(
                     conv.id,
                     status="human",
-                    handoff_reason=bot_response.handoff_reason,
+                    handoff_reason=reason,
+                )
+                self.lead_service.notification_service.notify_handoff(
+                    clinic_config=self.clinic_config,
+                    user_phone=bot_response.lead_fields.phone or current_lead.phone,
+                    reason=reason,
+                    last_message=cleaned_text,
+                    patient_name=bot_response.lead_fields.name or current_lead.name,
                 )
 
-            # 11. Handle opt-out in LLM response
+            # 14. Handle opt-out in LLM response
             if bot_response.intent == "opt_out":
                 repo.update_conversation_status(conv.id, status="opted_out")
 
-            # 12. Handle 2 consecutive unrecognized turns
+            # 15. Handle 2 consecutive unrecognized turns
             count = self.consecutive_unrecognized.get(session_id, 0)
-            if bot_response.intent == "other":
+            if bot_response.intent == "other" and not bot_response.handoff:
                 count += 1
                 self.consecutive_unrecognized[session_id] = count
                 if count >= 2:
@@ -228,6 +300,13 @@ class ConversationOrchestrator:
                         conv.id,
                         status="human",
                         handoff_reason="not_understood_twice",
+                    )
+                    self.lead_service.notification_service.notify_handoff(
+                        clinic_config=self.clinic_config,
+                        user_phone=current_lead.phone,
+                        reason="not_understood_twice",
+                        last_message=cleaned_text,
+                        patient_name=current_lead.name,
                     )
             else:
                 self.consecutive_unrecognized[session_id] = 0

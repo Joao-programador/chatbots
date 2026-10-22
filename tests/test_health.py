@@ -42,6 +42,37 @@ def test_web_chat_endpoint():
     assert "Atendimento encerrado a seu pedido" in response.text
 
 
+def test_web_chat_from_me_and_reactivate():
+    """Test sending staff message with from_me=true and reactivating via #reativar."""
+    import uuid
+
+    session_id = f"test_fromme_{uuid.uuid4().hex[:8]}"
+    # 1. Staff intervenes from clinic WhatsApp
+    res1 = client.post(
+        "/chat",
+        data={
+            "message": "Olá, sou a recepcionista da clínica!",
+            "session_id": session_id,
+            "from_me": "true",
+        },
+    )
+    assert res1.status_code == 200
+    assert "Recepcionista da Clínica" in res1.text
+    assert "Robô Pausado" in res1.text
+
+    # 2. Staff reactivates
+    res2 = client.post(
+        "/chat",
+        data={
+            "message": "#reativar",
+            "session_id": session_id,
+            "from_me": "true",
+        },
+    )
+    assert res2.status_code == 200
+    assert "Robô Reativado com Sucesso" in res2.text
+
+
 def test_web_chat_reset_endpoint():
     """Test resetting the web chat endpoint."""
     import uuid

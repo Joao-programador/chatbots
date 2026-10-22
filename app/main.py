@@ -79,8 +79,9 @@ def chat_message(
     request: Request,
     message: str = Form(...),
     session_id: str = Form("web_user"),
+    from_me: bool = Form(default=False),
 ):
-    """Process a chat message via HTMX and return rendered message bubbles."""
+    """Process a chat message via HTMX with fromMe staff support and return rendered bubbles."""
     cleaned = message.strip()
     if not cleaned:
         return HTMLResponse("")
@@ -89,23 +90,81 @@ def chat_message(
         user_text=cleaned,
         session_id=session_id,
         user_phone="5511999998888",
+        from_me=from_me,
     )
 
     lead = response.lead_fields
     handoff_badge = (
         f'<span class="text-rose-400 font-bold">SIM ({response.handoff_reason})</span>'
         if response.handoff
-        else '<span class="text-emerald-400">NÃO</span>'
+        else '<span class="text-emerald-400 font-semibold">NÃO</span>'
     )
+
+    # 1. Staff intervention from clinic WhatsApp (fromMe = True)
+    if from_me and response.handoff_reason == "human_intervention_from_me":
+        return HTMLResponse(
+            f"""
+            <!-- Mensagem enviada pela Recepcionista (fromMe) -->
+            <div class="flex justify-start mb-2">
+                <div class="bg-indigo-950/90 border border-indigo-700/70 text-indigo-100 text-xs rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] shadow-lg">
+                    <div class="flex items-center gap-1.5 text-[10px] font-semibold text-indigo-400 uppercase tracking-wider mb-1">
+                        <span>👩‍⚕️ Recepcionista da Clínica (fromMe)</span>
+                    </div>
+                    <p class="leading-relaxed">{cleaned}</p>
+                </div>
+            </div>
+
+            <!-- Banner de Pausa Automática -->
+            <div class="my-3 text-center">
+                <span class="inline-flex items-center gap-1.5 text-[11px] bg-amber-950/80 text-amber-300 border border-amber-800/70 px-3.5 py-1.5 rounded-full shadow">
+                    <span>⏸️ <strong>Robô Pausado:</strong> A recepcionista assumiu a conversa. Para reativar o bot, envie <code>#reativar</code>.</span>
+                </span>
+            </div>
+            """
+        )
+
+    # 2. Staff reactivation command confirmation
+    if cleaned.lower() in {"#reativar", "/reativar", "!reativar", "#bot", "reativar bot"}:
+        return HTMLResponse(
+            f"""
+            <!-- Comando de Reativação -->
+            <div class="flex justify-end mb-2">
+                <div class="bg-slate-700/80 text-white text-xs rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[80%] font-mono">
+                    <p>{cleaned}</p>
+                </div>
+            </div>
+
+            <!-- Alerta de Reativação Concluída -->
+            <div class="my-3 text-center">
+                <span class="inline-flex items-center gap-1.5 text-[11px] bg-emerald-950/90 text-emerald-300 border border-emerald-800/80 px-3.5 py-1.5 rounded-full shadow">
+                    <span>▶️ <strong>Robô Reativado com Sucesso!</strong> O assistente virtual voltou a responder automaticamente.</span>
+                </span>
+            </div>
+            """
+        )
+
+    # 3. Patient message and Bot response
+    handoff_alert = ""
+    if response.handoff:
+        handoff_alert = f"""
+        <div class="my-2.5 text-center">
+            <span class="inline-flex items-center gap-1.5 text-[11px] bg-rose-950/80 text-rose-300 border border-rose-800/70 px-3.5 py-1.5 rounded-full shadow">
+                <span>🚨 <strong>Transbordo Acionado:</strong> {response.handoff_reason} — Robô pausado para atendimento humano.</span>
+            </span>
+        </div>
+        """
 
     return HTMLResponse(
         f"""
-        <!-- Mensagem do Usuário -->
+        <!-- Mensagem do Paciente -->
         <div class="flex justify-end mb-3">
             <div class="bg-emerald-600/90 text-white text-xs rounded-2xl rounded-tr-sm px-4 py-2.5 max-w-[80%] shadow">
                 <p>{cleaned}</p>
             </div>
         </div>
+
+        <!-- Banner de Transbordo (se acionado) -->
+        {handoff_alert}
 
         <!-- Resposta do Bot -->
         <div class="flex flex-col items-start mb-4">
@@ -113,7 +172,7 @@ def chat_message(
                 {response.reply}
             </div>
             
-            <!-- Bastidores / Diagnóstico HTMX -->
+            <!-- Diagnóstico / Metadados HTMX -->
             <div class="mt-1.5 px-3 py-1 bg-slate-950/70 border border-slate-800/80 rounded-lg text-[10px] text-slate-400 flex flex-wrap gap-2 items-center">
                 <span>🎯 Intenção: <strong class="text-sky-300">{response.intent}</strong></span>
                 <span>•</span>

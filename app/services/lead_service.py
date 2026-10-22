@@ -28,7 +28,7 @@ def mask_name(name: str | None) -> str:
 
 
 class NotificationService:
-    """Handles alert dispatching to the clinic team when leads are qualified."""
+    """Handles alert dispatching to the clinic team when leads are qualified or handed off."""
 
     @staticmethod
     def format_team_notification(clinic_name: str, lead: LeadModel) -> str:
@@ -41,6 +41,25 @@ class NotificationService:
             f"🩺 *Serviço de Interesse:* {lead.desired_service or 'A definir'}\n"
             f"📅 *Recebido em:* {lead.created_at.strftime('%d/%m/%Y às %H:%M')}\n\n"
             f"👉 *Ação recomendada:* Entrar em contato para agendar a consulta!"
+        )
+
+    @staticmethod
+    def format_handoff_notification(
+        clinic_name: str,
+        user_phone: str | None,
+        reason: str,
+        last_message: str,
+        patient_name: str | None = None,
+    ) -> str:
+        """Format the alert sent to clinic staff when a conversation requires human handoff."""
+        return (
+            f"🚨 *ATENÇÃO: TRANSBORDO HUMANO SOLICITADO*\n\n"
+            f"🏥 *Clínica:* {clinic_name}\n"
+            f"👤 *Paciente:* {patient_name or 'Não identificado'}\n"
+            f"📱 *Telefone:* {user_phone or 'Não informado'}\n"
+            f"⚠️ *Motivo:* {reason}\n"
+            f'💬 *Última mensagem:* "{last_message}"\n\n'
+            f"👉 *O robô foi pausado para este contato.* Assuma a conversa no WhatsApp!"
         )
 
     def notify_team(self, clinic_config: ClinicConfig, lead: LeadModel) -> bool:
@@ -59,6 +78,34 @@ class NotificationService:
 
         # In Phase 3, record notification dispatch (Phase 6 will connect to EvolutionGateway)
         lead.team_notified = True
+        return True
+
+    def notify_handoff(
+        self,
+        clinic_config: ClinicConfig,
+        user_phone: str | None,
+        reason: str,
+        last_message: str,
+        patient_name: str | None = None,
+    ) -> bool:
+        """Dispatch urgent handoff alert to clinic staff with LGPD-masked logs."""
+        target_phone = clinic_config.clinic.notification_phone
+        alert_text = self.format_handoff_notification(
+            clinic_name=clinic_config.clinic.name,
+            user_phone=user_phone,
+            reason=reason,
+            last_message=last_message,
+            patient_name=patient_name,
+        )
+
+        logger.warning(
+            "Transbordo humano acionado -> Equipe (%s): %s | Motivo: %s | Paciente: %s | Tel: %s",
+            mask_phone(target_phone),
+            alert_text.splitlines()[0],
+            reason,
+            mask_name(patient_name),
+            mask_phone(user_phone),
+        )
         return True
 
 

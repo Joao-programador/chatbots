@@ -105,6 +105,8 @@ class ChatbotRepository:
             conv.status = status
             if handoff_reason:
                 conv.handoff_reason = handoff_reason
+            elif status == "bot":
+                conv.handoff_reason = None
             self.db.commit()
 
     def upsert_lead(
