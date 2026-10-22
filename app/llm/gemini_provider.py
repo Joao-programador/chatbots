@@ -132,3 +132,32 @@ class GeminiProvider(LLMProvider):
                 raise fallback_error from last_error
 
         raise last_error
+
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/ogg") -> str:
+        """Transcribe audio bytes into Portuguese text using Gemini multimodal API."""
+        if not audio_bytes:
+            raise ValueError("Empty audio_bytes received for transcription.")
+
+        import base64
+
+        encoded_audio = base64.b64encode(audio_bytes).decode("utf-8")
+        target = self.fallback_model or self.model
+        interaction = self.client.interactions.create(
+            model=target,
+            input=[
+                {
+                    "type": "audio",
+                    "mime_type": mime_type,
+                    "data": encoded_audio,
+                },
+                {
+                    "type": "text",
+                    "text": "Transcreva fielmente este áudio em português do Brasil. Retorne apenas o texto falado.",
+                },
+            ],
+            store=False,
+        )
+        text = (interaction.output_text or "").strip()
+        if not text:
+            raise RuntimeError("Empty transcription returned by Gemini.")
+        return text

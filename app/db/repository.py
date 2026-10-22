@@ -52,6 +52,13 @@ class ChatbotRepository:
 
         return conv
 
+    def has_message_with_external_id(self, external_message_id: str) -> bool:
+        """Return True if a message with the given external_message_id was already processed."""
+        return (
+            self.db.query(MessageModel).filter(MessageModel.external_message_id == external_message_id).first()
+            is not None
+        )
+
     def add_message(
         self,
         conversation_id: int,

@@ -1,4 +1,4 @@
-"""Conversation orchestrator managing persistent database state, history, opt-out, handoff, and leads."""
+"""Conversation orchestrator managing persistent database state, history, guardrails, handoff, audio, and leads."""
 
 import logging
 from typing import Callable
@@ -6,6 +6,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app.bot.clinic_config import ClinicConfig, load_clinic_config
+from app.bot.guardrails import check_input_guardrails, enforce_price_guardrail
 from app.bot.handoff import detect_handoff_trigger, is_reactivation_command
 from app.bot.parser import get_safe_fallback_response, parse_bot_response
 from app.bot.prompt_builder import build_system_prompt
@@ -24,7 +25,7 @@ OPT_OUT_KEYWORDS = {"parar", "sair", "cancelar", "optout", "opt-out", "pare", "n
 
 
 class ConversationOrchestrator:
-    """Orchestrates conversations, LLM calls, retries, handoff triggers, and database persistence."""
+    """Orchestrates conversations, LLM calls, retries, guardrails, handoff triggers, and DB persistence."""
 
     def __init__(
         self,
@@ -56,6 +57,72 @@ class ConversationOrchestrator:
         finally:
             if close_db:
                 db.close()
+
+    def process_audio_message(
+        self,
+        audio_bytes: bytes,
+        mime_type: str = "audio/ogg",
+        session_id: str = "default",
+        user_phone: str | None = None,
+        external_message_id: str | None = None,
+        db: Session | None = None,
+    ) -> BotResponse:
+        """Transcribe an incoming WhatsApp audio message and process it, or politely ask for text on failure."""
+        try:
+            transcribed_text = self.llm_provider.transcribe_audio(audio_bytes=audio_bytes, mime_type=mime_type)
+            if not transcribed_text or not transcribed_text.strip():
+                raise ValueError("Empty audio transcription.")
+            return self.process_message(
+                user_text=transcribed_text,
+                session_id=session_id,
+                user_phone=user_phone,
+                external_message_id=external_message_id,
+                db=db,
+            )
+        except Exception as err:
+            logger.warning("Falha ao transcrever áudio para sessão %s: %s", session_id, err)
+            close_db = False
+            if db is None:
+                db = self.session_factory()
+                close_db = True
+            try:
+                repo = ChatbotRepository(db)
+                conv = repo.get_or_create_conversation(
+                    session_id=session_id,
+                    clinic_name=self.clinic_config.clinic.name,
+                    user_phone=user_phone,
+                )
+                fallback_reply = (
+                    "Recebi o seu áudio, mas não consegui ouvi-lo com clareza no momento. 🎧 "
+                    "Você poderia, por gentileza, escrever sua dúvida por texto? Assim consigo te responder rapidinho!"
+                )
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="user",
+                    content="[Áudio inaudível / não transcrito]",
+                    external_message_id=external_message_id,
+                )
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="model",
+                    content=fallback_reply,
+                )
+                current_lead = LeadFields(
+                    name=conv.lead.name if conv.lead else None,
+                    phone=conv.lead.phone if conv.lead else user_phone,
+                    phone_confirmed=conv.lead.phone_confirmed if conv.lead else False,
+                    desired_service=conv.lead.desired_service if conv.lead else None,
+                )
+                return BotResponse(
+                    reply=fallback_reply,
+                    intent="other",
+                    lead_fields=current_lead,
+                    handoff=False,
+                    handoff_reason=None,
+                )
+            finally:
+                if close_db:
+                    db.close()
 
     def process_message(
         self,
@@ -99,6 +166,20 @@ class ConversationOrchestrator:
                 phone_confirmed=conv.lead.phone_confirmed if conv.lead else False,
                 desired_service=conv.lead.desired_service if conv.lead else None,
             )
+
+            # 0. Idempotency check: ignore duplicate webhook deliveries with same external_message_id
+            if external_message_id and repo.has_message_with_external_id(external_message_id):
+                logger.info(
+                    "Ignorando mensagem duplicada (external_message_id=%s já processado).",
+                    external_message_id,
+                )
+                return BotResponse(
+                    reply="",
+                    intent="other",
+                    lead_fields=current_lead,
+                    handoff=conv.status == "human",
+                    handoff_reason=conv.handoff_reason,
+                )
 
             # 1. Check for staff reactivation command (#reativar, /reativar, etc.)
             if is_reactivation_command(cleaned_text):
@@ -218,7 +299,29 @@ class ConversationOrchestrator:
                     handoff_reason=trigger.reason,
                 )
 
-            # 8. Persist user message to database
+            # 8. Check deterministic input guardrails (Prompt Injection & Medical Advice / Prescription traps)
+            guardrail_check = check_input_guardrails(cleaned_text, self.clinic_config)
+            if guardrail_check.blocked and guardrail_check.safe_reply:
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="user",
+                    content=cleaned_text,
+                    external_message_id=external_message_id,
+                )
+                repo.add_message(
+                    conversation_id=conv.id,
+                    role="model",
+                    content=guardrail_check.safe_reply,
+                )
+                return BotResponse(
+                    reply=guardrail_check.safe_reply,
+                    intent="faq",
+                    lead_fields=current_lead,
+                    handoff=False,
+                    handoff_reason=None,
+                )
+
+            # 9. Persist user message to database
             repo.add_message(
                 conversation_id=conv.id,
                 role="user",
@@ -230,7 +333,7 @@ class ConversationOrchestrator:
             recent_db_messages = repo.get_recent_messages(conv.id, limit=MAX_HISTORY_MESSAGES)
             is_first_message = len(recent_db_messages) <= 1
 
-            # 9. Build system prompt
+            # 10. Build system prompt
             system_prompt = build_system_prompt(
                 clinic_config=self.clinic_config,
                 current_lead=current_lead,
@@ -241,21 +344,24 @@ class ConversationOrchestrator:
             # Convert database messages to LLMMessage
             llm_messages = [LLMMessage(role=m.role, content=m.content) for m in recent_db_messages]
 
-            # 10. Call LLM with retry
+            # 11. Call LLM with retry
             bot_response = self._call_llm_with_retry(
                 system_instruction=system_prompt,
                 messages=llm_messages,
                 current_lead=current_lead,
             )
 
-            # 11. Persist assistant reply to database
+            # 12. Enforce post-LLM price guardrail (block any invented R$ values not in YAML)
+            bot_response.reply = enforce_price_guardrail(bot_response.reply, self.clinic_config)
+
+            # 13. Persist assistant reply to database
             repo.add_message(
                 conversation_id=conv.id,
                 role="model",
                 content=bot_response.reply,
             )
 
-            # 12. Update lead qualification in database and check completion
+            # 14. Update lead qualification in database and check completion
             self.lead_service.process_qualification_turn(
                 repository=repo,
                 conversation_id=conv.id,
@@ -263,7 +369,7 @@ class ConversationOrchestrator:
                 lead_fields=bot_response.lead_fields,
             )
 
-            # 13. Handle LLM-triggered handoff state
+            # 15. Handle LLM-triggered handoff state
             if bot_response.handoff:
                 reason = bot_response.handoff_reason or "llm_handoff"
                 repo.update_conversation_status(
@@ -279,11 +385,11 @@ class ConversationOrchestrator:
                     patient_name=bot_response.lead_fields.name or current_lead.name,
                 )
 
-            # 14. Handle opt-out in LLM response
+            # 16. Handle opt-out in LLM response
             if bot_response.intent == "opt_out":
                 repo.update_conversation_status(conv.id, status="opted_out")
 
-            # 15. Handle 2 consecutive unrecognized turns
+            # 17. Handle 2 consecutive unrecognized turns
             count = self.consecutive_unrecognized.get(session_id, 0)
             if bot_response.intent == "other" and not bot_response.handoff:
                 count += 1

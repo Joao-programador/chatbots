@@ -31,9 +31,10 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Passo 4.2: Pausa automática na intervenção humana (fromMe) e comando de reativação (#reativar)
   - [x] Passo 4.3: Controles interativos no simulador Web (HTMX) e suíte de testes de transbordo
 
-- [ ] **Fase 5: Suíte de Avaliação Automatizada**
-  - [ ] 20 cenários de teste simulados (armadilhas médicas, preço fantasma, jailbreak)
-  - [ ] Garantia de 100% de acerto nas restrições
+- [x] **Fase 5: Suíte de Avaliação Automatizada** (Concluída)
+  - [x] Guardrails determinísticos de entrada (Prompt Injection e Armadilhas Médicas) e saída (Bloqueio matemático de preços inventados)
+  - [x] Transcrição multimodal de áudio com fallback educado e idempotência de mensagens duplicadas
+  - [x] 22 cenários de avaliação simulados em `tests/test_evaluation_suite.py` (100% de aprovação)
 
 - [ ] **Fase 6: Integração WhatsApp (Evolution API)**
   - [ ] Interface WhatsAppGateway e implementação EvolutionGateway

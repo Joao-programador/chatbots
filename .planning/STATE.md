@@ -1,17 +1,16 @@
 # Estado Atual do Projeto
 
 **Data:** 2026-10-22  
-**Fase Atual:** Fase 4 — Transbordo Humano (Handoff) e Pausa (Concluída ✅)  
-**Passo Atual:** Sincronização Git e Preparação da Fase 5  
-**Status:** Fase 4 concluída com 45 testes passando (100% verde)  
+**Fase Atual:** Fase 5 — Suíte de Avaliação Automatizada (Concluída ✅)  
+**Passo Atual:** Sincronização Git e Preparação para Fase 6 (Evolution API)  
+**Status:** Fase 5 concluída com 67 testes passando (22 cenários de avaliação + 45 testes unitários/integração — 100% verde)  
 
 ## Últimas Ações Realizadas
-- Criado o módulo [app/bot/handoff.py](app/bot/handoff.py) com detecção determinística priorizada (`health_urgency`, `complaint`, `human_requested`, `price_negotiation`) e comando `#reativar`.
-- Adicionado método `notify_handoff` em [app/services/lead_service.py](app/services/lead_service.py) para envio de alertas urgentes à equipe da clínica.
-- Atualizado o [app/bot/orchestrator.py](app/bot/orchestrator.py) com suporte ao parâmetro `from_me: bool = False` (pausa automática quando a recepcionista responde pelo celular da clínica) e comando de reativação.
-- Criada a suíte de testes [tests/test_handoff.py](tests/test_handoff.py) cobrindo todos os gatilhos de transbordo, pausa `fromMe` e reativação.
-- Atualizado o simulador web em [app/main.py](app/main.py) e [app/templates/index.html](app/templates/index.html) com botões de ação rápida para testar todos os gatilhos, envio simulado de recepcionista (`fromMe`) e reativação (`#reativar`).
-- Executados `ruff` e `pytest`: **45 testes passando 100% verdes**.
+- Criado o módulo de blindagem [app/bot/guardrails.py](app/bot/guardrails.py) com proteção de entrada (Prompt Injection / Jailbreak e armadilhas de prescrição médica/diagnóstico) e proteção de saída (`enforce_price_guardrail`, que bloqueia matematicamente qualquer preço em R$ que não esteja no YAML da clínica).
+- Adicionado suporte a transcrição multimodal de áudio (`transcribe_audio` em [app/llm/base.py](app/llm/base.py) e [app/llm/gemini_provider.py](app/llm/gemini_provider.py)) e processamento de áudio com fallback educado (`process_audio_message` em [app/bot/orchestrator.py](app/bot/orchestrator.py)).
+- Adicionada verificação de idempotência imediata (`has_message_with_external_id`) no início do `process_message` para ignorar webhooks duplicados sem chamar o LLM duas vezes.
+- Criada a suíte de avaliação [tests/test_evaluation_suite.py](tests/test_evaluation_suite.py) com **22 conversas de teste automatizadas** cobrindo preços reais, preços nulos, serviços inexistentes, alucinação de valores, pedidos de antibiótico/diagnóstico, prompt injection, áudio, duplicação e qualificação de leads.
+- Executados `ruff` e `pytest`: **67 testes passando 100% verdes**.
 
 ## Próximo Passo
-- Iniciar a **Fase 5: Suíte de Avaliação Automatizada** (pelo menos 20 conversas de teste com armadilhas: preço inexistente, conselho médico, prompt injection, áudio, duplicação).
+- Iniciar a **Fase 6: Integração WhatsApp (Evolution API v2)** — consulta à documentação oficial atualizada, `WhatsAppGateway`, `EvolutionGateway`, webhook com validação de segredo e debounce de mensagens.

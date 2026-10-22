@@ -35,11 +35,28 @@ class LLMProvider(ABC):
             The raw text string (typically JSON) produced by the model.
         """
 
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/ogg") -> str:
+        """Transcribe an audio message into Brazilian Portuguese text.
+
+        Args:
+            audio_bytes: Raw binary audio data.
+            mime_type: MIME type of the audio (e.g. 'audio/ogg', 'audio/mp3').
+
+        Returns:
+            Transcribed text string.
+        """
+        raise NotImplementedError("Audio transcription is not supported by this provider.")
+
 
 class MockLLMProvider(LLMProvider):
     """Mock LLM provider used for automated testing without calling external APIs."""
 
-    def __init__(self, canned_response: str | None = None):
+    def __init__(
+        self,
+        canned_response: str | None = None,
+        canned_transcription: str = "Olá, qual o horário de funcionamento da clínica?",
+        fail_transcription: bool = False,
+    ):
         default_reply = {
             "reply": "Olá! Sou a assistente da Clínica Sorriso & Estética. Como posso te ajudar hoje?",
             "intent": "greeting",
@@ -53,6 +70,8 @@ class MockLLMProvider(LLMProvider):
             "handoff_reason": None,
         }
         self.canned_response = canned_response or json.dumps(default_reply)
+        self.canned_transcription = canned_transcription
+        self.fail_transcription = fail_transcription
         self.last_system_instruction: str | None = None
         self.last_messages: list[LLMMessage] = []
 
@@ -65,3 +84,8 @@ class MockLLMProvider(LLMProvider):
         self.last_system_instruction = system_instruction
         self.last_messages = messages
         return self.canned_response
+
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/ogg") -> str:
+        if self.fail_transcription or not audio_bytes:
+            raise RuntimeError("Simulated audio transcription failure.")
+        return self.canned_transcription
