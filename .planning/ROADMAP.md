@@ -12,12 +12,13 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Passo 1.3: FastAPI, rota /health e Dashboard visual de status
   - [x] Passo 1.4: Testes automatizados (pytest), ruff, Git e servidor ativo
 
-- [ ] **Fase 2: Cérebro no Terminal**
-  - [ ] Interface abstrata LLMProvider
-  - [ ] Implementação Gemini (gemini-2.5-flash / gemini-3.8-flash)
-  - [ ] Carregamento e validação de clientes/<nome>.yaml
-  - [ ] Prompt builder com proteção contra alucinação e prompt injection
-  - [ ] Simulador scripts/chat_cli.py
+- [x] **Fase 2: Cérebro no Terminal** (Concluída)
+  - [x] Interface abstrata LLMProvider e MockLLMProvider
+  - [x] Implementação Gemini com suporte resiliente e fallback
+  - [x] Carregamento e validação de clients/<nome>.yaml
+  - [x] Prompt builder blindado contra alucinação e prompt injection
+  - [x] Orquestrador de conversa (memória, opt-out, handoff por 2 falhas)
+  - [x] Simulador interativo no terminal (scripts/chat_cli.py) e na Web (HTMX)
 
 - [ ] **Fase 3: Banco de Dados e Gestão de Leads**
   - [ ] SQLAlchemy (SQLite local / Postgres em produção)

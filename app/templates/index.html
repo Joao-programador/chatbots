@@ -3,78 +3,142 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Painel do Servidor — Chatbot Clínicas</title>
+  <title>Painel & Simulador WhatsApp — Chatbot Clínicas</title>
   <!-- Tailwind CSS via CDN (Zero Node.js) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- HTMX via CDN -->
   <script src="https://unpkg.com/htmx.org@1.9.11"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-6 selection:bg-emerald-500 selection:text-black">
-  <div class="max-w-xl w-full bg-slate-900/80 border border-slate-800 rounded-2xl p-8 shadow-2xl backdrop-blur-xl">
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 selection:bg-emerald-500 selection:text-black">
+  <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
     
-    <!-- Header -->
-    <div class="flex items-center justify-between pb-6 border-b border-slate-800/80">
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="inline-block w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span class="text-xs font-semibold tracking-wider uppercase text-emerald-400">Servidor Ativo</span>
+    <!-- Coluna Esquerda: Status & Diagnósticos (5 colunas) -->
+    <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-2xl backdrop-blur-xl">
+      <!-- Header -->
+      <div class="flex items-center justify-between pb-5 border-b border-slate-800/80">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span class="text-xs font-semibold tracking-wider uppercase text-emerald-400">Servidor Ativo</span>
+          </div>
+          <h1 class="text-xl font-bold tracking-tight text-white mt-1">Chatbot Clínicas IA</h1>
+          <p class="text-xs text-slate-400">MVP Agência — WhatsApp com IA</p>
         </div>
-        <h1 class="text-2xl font-bold tracking-tight text-white mt-1">Chatbot WhatsApp Clínicas</h1>
-        <p class="text-xs text-slate-400">MVP Agência — Atendimento com IA</p>
+        <div class="px-2.5 py-1 bg-slate-800 border border-slate-700/60 rounded-full text-xs font-mono text-slate-300">
+          v{{ version }}
+        </div>
       </div>
-      <div class="px-3 py-1 bg-slate-800 border border-slate-700/60 rounded-full text-xs font-mono text-slate-300">
-        v{{ version }}
+
+      <!-- Cards Grid -->
+      <div class="grid grid-cols-2 gap-2.5 my-5">
+        <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
+          <span class="text-[11px] text-slate-400 font-medium">Ambiente</span>
+          <p class="text-xs font-semibold text-emerald-400 mt-0.5 capitalize">{{ environment }}</p>
+        </div>
+        <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
+          <span class="text-[11px] text-slate-400 font-medium">Cliente Ativo</span>
+          <p class="text-xs font-semibold text-sky-400 mt-0.5 truncate">{{ active_client }}</p>
+        </div>
+        <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
+          <span class="text-[11px] text-slate-400 font-medium">Provedor IA</span>
+          <p class="text-xs font-semibold text-amber-400 mt-0.5 uppercase">{{ llm_provider }}</p>
+        </div>
+        <div class="bg-slate-950/70 p-3 rounded-xl border border-slate-800/60">
+          <span class="text-[11px] text-slate-400 font-medium">Modelo</span>
+          <p class="text-xs font-semibold text-purple-400 mt-0.5 truncate">{{ gemini_model }}</p>
+        </div>
+      </div>
+
+      <!-- HTMX Diagnostics -->
+      <div class="bg-slate-950/80 rounded-xl p-4 border border-slate-800/80 mb-5">
+        <div class="flex items-center justify-between mb-2.5">
+          <span class="text-xs font-medium text-slate-300">Diagnóstico da API</span>
+          <button 
+            hx-get="/health" 
+            hx-target="#health-output" 
+            hx-swap="innerHTML"
+            class="text-[11px] font-semibold px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow-sm">
+            <span>Testar /health</span>
+          </button>
+        </div>
+        <div id="health-output" class="text-[11px] font-mono bg-slate-900 p-2.5 rounded-lg text-slate-400 border border-slate-800">
+          Clique no botão acima para testar o endpoint /health.
+        </div>
+      </div>
+
+      <!-- Links rápidos -->
+      <div class="flex items-center justify-between pt-4 border-t border-slate-800/80 text-xs text-slate-400">
+        <a href="/docs" target="_blank" class="hover:text-emerald-400 transition-colors underline underline-offset-4">
+          Swagger Docs (/docs) ↗
+        </a>
+        <a href="/health" target="_blank" class="hover:text-emerald-400 transition-colors underline underline-offset-4">
+          JSON (/health) ↗
+        </a>
       </div>
     </div>
 
-    <!-- Status Cards Grid -->
-    <div class="grid grid-cols-2 gap-3 my-6">
-      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
-        <span class="text-xs text-slate-400 font-medium">Ambiente</span>
-        <p class="text-sm font-semibold text-emerald-400 mt-0.5 capitalize">{{ environment }}</p>
-      </div>
-
-      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
-        <span class="text-xs text-slate-400 font-medium">Cliente Ativo</span>
-        <p class="text-sm font-semibold text-sky-400 mt-0.5 truncate">{{ active_client }}</p>
-      </div>
-
-      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
-        <span class="text-xs text-slate-400 font-medium">Provedor IA</span>
-        <p class="text-sm font-semibold text-amber-400 mt-0.5 uppercase">{{ llm_provider }}</p>
-      </div>
-
-      <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/60">
-        <span class="text-xs text-slate-400 font-medium">Banco de Dados</span>
-        <p class="text-sm font-semibold text-indigo-400 mt-0.5">SQLite (Local)</p>
-      </div>
-    </div>
-
-    <!-- HTMX Live Check Section -->
-    <div class="bg-slate-950/80 rounded-xl p-4 border border-slate-800/80">
-      <div class="flex items-center justify-between mb-3">
-        <span class="text-xs font-medium text-slate-300">Diagnóstico em Tempo Real</span>
+    <!-- Coluna Direita: Simulador de Chat WhatsApp (7 colunas) -->
+    <div class="lg:col-span-7 bg-slate-900/95 border border-slate-800 rounded-2xl shadow-2xl flex flex-col h-[650px] overflow-hidden">
+      
+      <!-- Topo estilo WhatsApp -->
+      <div class="bg-slate-800/90 border-b border-slate-700/80 px-5 py-3.5 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow">
+            🏥
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-white">Assistente da Clínica Sorriso & Estética</h2>
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span class="text-[11px] text-emerald-400">online</span>
+            </div>
+          </div>
+        </div>
         <button 
-          hx-get="/health" 
-          hx-target="#health-output" 
+          hx-post="/chat/reset" 
+          hx-target="#chat-messages" 
           hx-swap="innerHTML"
-          class="text-xs font-semibold px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm">
-          <span>Verificar /health</span>
+          class="text-[11px] px-2.5 py-1 bg-slate-700/70 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors cursor-pointer border border-slate-600/50">
+          Reiniciar Chat
         </button>
       </div>
-      <div id="health-output" class="text-xs font-mono bg-slate-900 p-3 rounded-lg text-slate-400 border border-slate-800">
-        Clique no botão acima para testar o endpoint /health via HTMX.
-      </div>
-    </div>
 
-    <!-- Quick Links Footer -->
-    <div class="flex items-center justify-between pt-6 mt-6 border-t border-slate-800/80 text-xs text-slate-400">
-      <a href="/docs" target="_blank" class="hover:text-emerald-400 transition-colors flex items-center gap-1 underline underline-offset-4">
-        Documentação Swagger (/docs) ↗
-      </a>
-      <a href="/health" target="_blank" class="hover:text-emerald-400 transition-colors flex items-center gap-1 underline underline-offset-4">
-        JSON Puro (/health) ↗
-      </a>
+      <!-- Janela de Mensagens -->
+      <div id="chat-messages" class="flex-1 p-5 overflow-y-auto space-y-2 bg-slate-950/50">
+        <div class="text-center my-3">
+          <span class="text-[11px] bg-slate-800/80 text-slate-400 px-3 py-1 rounded-full border border-slate-700/50">
+            💬 Digite uma mensagem abaixo para iniciar a conversa!
+          </span>
+        </div>
+      </div>
+
+      <!-- Barra de Input com HTMX -->
+      <div class="p-3 bg-slate-900 border-t border-slate-800">
+        <form 
+          hx-post="/chat" 
+          hx-target="#chat-messages" 
+          hx-swap="beforeend"
+          hx-on::after-request="this.reset(); document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight;"
+          class="flex items-center gap-2">
+          <input 
+            type="text" 
+            name="message" 
+            placeholder="Digite como se fosse um paciente..." 
+            required 
+            autocomplete="off"
+            class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 transition-colors">
+          <button 
+            type="submit" 
+            class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
+            <span>Enviar</span>
+            <span>➤</span>
+          </button>
+        </form>
+        <p class="text-[10px] text-slate-400 text-center mt-2">
+          Teste preços ("Quanto é a limpeza?"), perguntas médicas ("Tô com dor forte"), ou tente negociar descontos!
+        </p>
+      </div>
+
     </div>
 
   </div>

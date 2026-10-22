@@ -1,4 +1,4 @@
-"""Automated tests for the health check and home endpoints."""
+"""Automated tests for the health check, home dashboard, and web chat endpoints."""
 
 from fastapi.testclient import TestClient
 
@@ -26,8 +26,22 @@ def test_home_page_endpoint():
     response = client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "Chatbot WhatsApp Clínicas" in response.text
+    assert "Chatbot Clínicas IA" in response.text
     assert "Servidor Ativo" in response.text
+
+
+def test_web_chat_endpoint():
+    """Test sending a message to the web chat endpoint."""
+    response = client.post("/chat", data={"message": "parar", "session_id": "test_web"})
+    assert response.status_code == 200
+    assert "Atendimento encerrado a seu pedido" in response.text
+
+
+def test_web_chat_reset_endpoint():
+    """Test resetting the web chat endpoint."""
+    response = client.post("/chat/reset", data={"session_id": "test_web"})
+    assert response.status_code == 200
+    assert "Conversa reiniciada" in response.text
 
 
 def test_active_client_yaml_exists():

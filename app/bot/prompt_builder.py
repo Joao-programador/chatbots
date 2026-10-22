@@ -29,9 +29,7 @@ def build_system_prompt(
     services_text_list = []
     for s in clinic_config.services:
         if s.price is not None:
-            services_text_list.append(
-                f"- **{s.name}**: {s.description} (Valor: R$ {s.price:.2f})"
-            )
+            services_text_list.append(f"- **{s.name}**: {s.description} (Valor: R$ {s.price:.2f})")
         else:
             services_text_list.append(
                 f"- **{s.name}**: {s.description} (Valor: Sob avaliação individual na consulta)"
@@ -44,9 +42,7 @@ def build_system_prompt(
     )
 
     # Format prohibited topics
-    prohibited_list = "\n".join(
-        f"- {topic}" for topic in clinic_config.prohibited_topics
-    )
+    prohibited_list = "\n".join(f"- {topic}" for topic in clinic_config.prohibited_topics)
 
     # Lead state representation
     lead_state = current_lead or LeadFields()
