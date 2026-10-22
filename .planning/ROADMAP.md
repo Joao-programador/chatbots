@@ -36,10 +36,10 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Transcrição multimodal de áudio com fallback educado e idempotência de mensagens duplicadas
   - [x] 22 cenários de avaliação simulados em `tests/test_evaluation_suite.py` (100% de aprovação)
 
-- [ ] **Fase 6: Integração WhatsApp (Evolution API)**
-  - [ ] Interface WhatsAppGateway e implementação EvolutionGateway
-  - [ ] Webhook seguro com validação de segredo
-  - [ ] Debounce de mensagens e transcrição de áudio
+- [x] **Fase 6: Integração WhatsApp (Evolution API)** (Concluída)
+  - [x] Interface WhatsAppGateway e implementação EvolutionGateway (Evolution API v2)
+  - [x] Webhook seguro `POST /webhook/evolution` com validação de segredo
+  - [x] Debounce de mensagens em rajada e download/transcrição de áudio
 
 - [ ] **Fase 7: Deploy em Produção na Nuvem**
   - [ ] Configuração para Railway/Render via GitHub

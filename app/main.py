@@ -1,17 +1,23 @@
 """Main FastAPI application entrypoint."""
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Request, Response
+from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+
+logger = logging.getLogger(__name__)
 
 from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
 from app.db.database import SessionLocal, init_db
 from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
+from app.whatsapp.debouncer import MessageDebouncer
+from app.whatsapp.factory import get_whatsapp_gateway
+from app.whatsapp.parser import parse_evolution_webhook
 
 
 @asynccontextmanager
@@ -33,8 +39,10 @@ app = FastAPI(
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-# Global orchestrator for web demo
+# Global orchestrator and WhatsApp components
 web_orchestrator = ConversationOrchestrator()
+whatsapp_gateway = get_whatsapp_gateway()
+debouncer = MessageDebouncer(delay_seconds=2.0)
 
 
 @app.get("/health", response_class=JSONResponse)
@@ -271,3 +279,83 @@ def export_leads_csv():
         )
     finally:
         db.close()
+
+
+@app.post("/webhook/evolution")
+async def evolution_webhook(
+    request: Request,
+    secret: str | None = None,
+    apikey: str | None = Header(None),
+    x_webhook_secret: str | None = Header(None),
+):
+    """Secure webhook endpoint for receiving WhatsApp messages from Evolution API v2."""
+    # 1. Validate webhook secret (query param, apikey header, or x-webhook-secret)
+    provided_secret = secret or apikey or x_webhook_secret
+    if settings.webhook_secret and provided_secret != settings.webhook_secret:
+        raise HTTPException(status_code=401, detail="Unauthorized webhook secret.")
+
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.")
+
+    parsed = parse_evolution_webhook(payload)
+    if not parsed.is_valid or not parsed.sender_phone:
+        return {"status": "ignored", "reason": "unsupported_or_invalid_event"}
+
+    # 2. Staff intervention from clinic WhatsApp phone (fromMe = True)
+    if parsed.from_me:
+        web_orchestrator.process_message(
+            user_text=parsed.text or "",
+            session_id=parsed.sender_phone,
+            user_phone=parsed.sender_phone,
+            external_message_id=parsed.message_id,
+            from_me=True,
+        )
+        return {"status": "staff_intervention_recorded", "paused": True}
+
+    # 3. Audio message handling
+    if parsed.is_audio and parsed.message_id:
+        try:
+            audio_bytes = await whatsapp_gateway.fetch_media_bytes(parsed.message_id)
+        except Exception as e:
+            logger.warning("Falha ao baixar áudio da Evolution API: %s", e)
+            audio_bytes = b""
+
+        bot_response = web_orchestrator.process_audio_message(
+            audio_bytes=audio_bytes,
+            mime_type=parsed.audio_mimetype or "audio/ogg",
+            session_id=parsed.sender_phone,
+            user_phone=parsed.sender_phone,
+            external_message_id=parsed.message_id,
+        )
+        if bot_response.reply:
+            await whatsapp_gateway.send_text_message(
+                to_phone=parsed.sender_phone,
+                text=bot_response.reply,
+            )
+        return {"status": "audio_processed", "reply_sent": bool(bot_response.reply)}
+
+    # 4. Text message handling with debouncing
+    async def flush_debounced(phone: str, text: str, last_id: str | None):
+        bot_response = web_orchestrator.process_message(
+            user_text=text,
+            session_id=phone,
+            user_phone=phone,
+            external_message_id=last_id,
+        )
+        if bot_response.reply:
+            await whatsapp_gateway.send_text_message(
+                to_phone=phone,
+                text=bot_response.reply,
+            )
+
+    if parsed.text:
+        await debouncer.add_message(
+            sender_phone=parsed.sender_phone,
+            text=parsed.text,
+            external_message_id=parsed.message_id,
+            on_flush=flush_debounced,
+        )
+
+    return {"status": "received", "queued": True}

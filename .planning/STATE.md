@@ -1,16 +1,18 @@
 # Estado Atual do Projeto
 
 **Data:** 2026-10-22  
-**Fase Atual:** Fase 5 — Suíte de Avaliação Automatizada (Concluída ✅)  
-**Passo Atual:** Sincronização Git e Preparação para Fase 6 (Evolution API)  
-**Status:** Fase 5 concluída com 67 testes passando (22 cenários de avaliação + 45 testes unitários/integração — 100% verde)  
+**Fase Atual:** Fase 6 — Integração WhatsApp (Evolution API v2) (Concluída ✅)  
+**Passo Atual:** Sincronização Git e Preparação para Fase 7 (Deploy na Nuvem)  
+**Status:** Fase 6 concluída com 78 testes passando (100% verde)  
 
 ## Últimas Ações Realizadas
-- Criado o módulo de blindagem [app/bot/guardrails.py](app/bot/guardrails.py) com proteção de entrada (Prompt Injection / Jailbreak e armadilhas de prescrição médica/diagnóstico) e proteção de saída (`enforce_price_guardrail`, que bloqueia matematicamente qualquer preço em R$ que não esteja no YAML da clínica).
-- Adicionado suporte a transcrição multimodal de áudio (`transcribe_audio` em [app/llm/base.py](app/llm/base.py) e [app/llm/gemini_provider.py](app/llm/gemini_provider.py)) e processamento de áudio com fallback educado (`process_audio_message` em [app/bot/orchestrator.py](app/bot/orchestrator.py)).
-- Adicionada verificação de idempotência imediata (`has_message_with_external_id`) no início do `process_message` para ignorar webhooks duplicados sem chamar o LLM duas vezes.
-- Criada a suíte de avaliação [tests/test_evaluation_suite.py](tests/test_evaluation_suite.py) com **22 conversas de teste automatizadas** cobrindo preços reais, preços nulos, serviços inexistentes, alucinação de valores, pedidos de antibiótico/diagnóstico, prompt injection, áudio, duplicação e qualificação de leads.
-- Executados `ruff` e `pytest`: **67 testes passando 100% verdes**.
+- Consultada a documentação oficial atualizada da **Evolution API v2** (`/message/sendText/{instance}`, `/chat/getBase64FromMediaMessage/{instance}` e webhook `messages.upsert`).
+- Criada a interface abstrata [app/whatsapp/base.py](app/whatsapp/base.py) (`WhatsAppGateway`) e a implementação [app/whatsapp/evolution.py](app/whatsapp/evolution.py) (`EvolutionGateway` com `httpx.AsyncClient`, retentativas e `MockWhatsAppGateway`).
+- Criado o [app/whatsapp/parser.py](app/whatsapp/parser.py) para extração de texto (`conversation`, `extendedTextMessage`), áudio (`audioMessage`), número limpo e `fromMe`.
+- Criado o [app/whatsapp/debouncer.py](app/whatsapp/debouncer.py) para agregação de rajadas de mensagens consecutivas de um mesmo remetente em uma única resposta.
+- Criada a rota segura de webhook `POST /webhook/evolution` em [app/main.py](app/main.py) com validação de segredo (`WEBHOOK_SECRET`), intervenção da recepcionista (`fromMe`), download/transcrição de áudio e debouncer.
+- Criada a suíte de testes [tests/test_whatsapp_evolution.py](tests/test_whatsapp_evolution.py).
+- Executados `ruff` e `pytest`: **78 testes passando 100% verdes**.
 
 ## Próximo Passo
-- Iniciar a **Fase 6: Integração WhatsApp (Evolution API v2)** — consulta à documentação oficial atualizada, `WhatsAppGateway`, `EvolutionGateway`, webhook com validação de segredo e debounce de mensagens.
+- Iniciar a **Fase 7: Deploy em Produção na Nuvem (Railway ou Render)** — configuração de `Procfile` / `railway.json`, variáveis de ambiente, migração SQLite -> Postgres (`DATABASE_URL`) e guia passo a passo para o bot responder 24/7 com o computador desligado.
