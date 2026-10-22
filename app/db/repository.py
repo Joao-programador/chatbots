@@ -1,0 +1,162 @@
+"""Repository layer encapsulating database access, idempotency, and LGPD retention."""
+
+import logging
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from app.bot.schemas import LeadFields
+from app.db.models import ConversationModel, LeadModel, MessageModel
+
+logger = logging.getLogger(__name__)
+
+
+class ChatbotRepository:
+    """Central repository for managing conversations, messages, and leads in the database."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_or_create_conversation(
+        self,
+        session_id: str,
+        clinic_name: str,
+        user_phone: str | None = None,
+    ) -> ConversationModel:
+        """Find an existing conversation by session_id or create a new one."""
+        conv = self.db.query(ConversationModel).filter(ConversationModel.session_id == session_id).first()
+
+        if not conv:
+            conv = ConversationModel(
+                session_id=session_id,
+                clinic_name=clinic_name,
+                user_phone=user_phone,
+                status="bot",
+            )
+            self.db.add(conv)
+            self.db.commit()
+            self.db.refresh(conv)
+
+            # Create associated empty lead
+            lead = LeadModel(
+                conversation_id=conv.id,
+                clinic_name=clinic_name,
+                phone=user_phone,
+                phone_confirmed=False,
+                is_complete=False,
+                team_notified=False,
+            )
+            self.db.add(lead)
+            self.db.commit()
+            self.db.refresh(conv)
+
+        return conv
+
+    def add_message(
+        self,
+        conversation_id: int,
+        role: str,
+        content: str,
+        external_message_id: str | None = None,
+    ) -> MessageModel | None:
+        """Add a message to the conversation with idempotency on external_message_id."""
+        if external_message_id:
+            existing = (
+                self.db.query(MessageModel).filter(MessageModel.external_message_id == external_message_id).first()
+            )
+            if existing:
+                logger.info(
+                    "Mensagem com external_message_id=%s já processada (idempotência).",
+                    external_message_id,
+                )
+                return existing
+
+        msg = MessageModel(
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            external_message_id=external_message_id,
+        )
+        self.db.add(msg)
+        self.db.commit()
+        self.db.refresh(msg)
+        return msg
+
+    def get_recent_messages(self, conversation_id: int, limit: int = 10) -> list[MessageModel]:
+        """Fetch the most recent N messages in ascending chronological order."""
+        messages = (
+            self.db.query(MessageModel)
+            .filter(MessageModel.conversation_id == conversation_id)
+            .order_by(MessageModel.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return list(reversed(messages))
+
+    def update_conversation_status(
+        self,
+        conversation_id: int,
+        status: str,
+        handoff_reason: str | None = None,
+    ) -> None:
+        """Update conversation status ('bot', 'human', 'opted_out') and handoff reason."""
+        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+        if conv:
+            conv.status = status
+            if handoff_reason:
+                conv.handoff_reason = handoff_reason
+            self.db.commit()
+
+    def upsert_lead(
+        self,
+        conversation_id: int,
+        clinic_name: str,
+        lead_data: LeadFields,
+    ) -> LeadModel:
+        """Update lead fields from progressive qualification turn."""
+        lead = self.db.query(LeadModel).filter(LeadModel.conversation_id == conversation_id).first()
+
+        if not lead:
+            lead = LeadModel(
+                conversation_id=conversation_id,
+                clinic_name=clinic_name,
+            )
+            self.db.add(lead)
+
+        if lead_data.name:
+            lead.name = lead_data.name
+        if lead_data.phone:
+            lead.phone = lead_data.phone
+        if lead_data.phone_confirmed:
+            lead.phone_confirmed = True
+        if lead_data.desired_service:
+            lead.desired_service = lead_data.desired_service
+
+        self.db.commit()
+        self.db.refresh(lead)
+        return lead
+
+    def list_leads(self, clinic_name: str | None = None, only_completed: bool = False) -> list[LeadModel]:
+        """List leads with optional filtering by clinic and completion status."""
+        query = self.db.query(LeadModel).order_by(LeadModel.created_at.desc())
+        if clinic_name:
+            query = query.filter(LeadModel.clinic_name == clinic_name)
+        if only_completed:
+            query = query.filter(LeadModel.is_complete.is_(True))
+        return query.all()
+
+    def delete_data_older_than(self, days: int) -> int:
+        """LGPD routine: purge conversations and associated messages/leads older than N days."""
+        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
+        old_conversations = self.db.query(ConversationModel).filter(ConversationModel.created_at < cutoff_date).all()
+
+        count = len(old_conversations)
+        for conv in old_conversations:
+            self.db.delete(conv)
+
+        self.db.commit()
+        logger.info(
+            "Rotina LGPD: %d conversas antigas e seus dados associados foram excluídos.",
+            count,
+        )
+        return count

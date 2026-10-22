@@ -1,15 +1,40 @@
-"""Automated tests for ConversationOrchestrator."""
+"""Automated tests for persistent ConversationOrchestrator."""
 
 import json
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
 from app.bot.clinic_config import load_clinic_config
 from app.bot.orchestrator import ConversationOrchestrator
+from app.db.database import Base
+from app.db.models import ConversationModel, LeadModel
 from app.llm.base import MockLLMProvider
 
 
-def test_orchestrator_normal_flow():
-    """Verify normal message processing and lead update."""
+@pytest.fixture
+def orchestrator_setup():
+    """Create an orchestrator backed by an isolated in-memory database."""
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     config = load_clinic_config()
+
+    def get_orchestrator(canned_dict: dict | None = None):
+        mock_llm = MockLLMProvider(canned_response=json.dumps(canned_dict) if canned_dict else None)
+        orch = ConversationOrchestrator(
+            clinic_config=config,
+            llm_provider=mock_llm,
+            session_factory=TestingSession,
+        )
+        return orch, TestingSession
+
+    return get_orchestrator
+
+
+def test_orchestrator_normal_flow_and_db_persistence(orchestrator_setup):
+    """Verify normal message processing, DB message persistence, and lead update."""
     canned = {
         "reply": "Olá! Sou a assistente da Clínica Sorriso & Estética. A limpeza custa R$ 180,00. Qual o seu nome?",
         "intent": "lead_qualification",
@@ -22,8 +47,7 @@ def test_orchestrator_normal_flow():
         "handoff": False,
         "handoff_reason": None,
     }
-    mock_llm = MockLLMProvider(canned_response=json.dumps(canned))
-    orchestrator = ConversationOrchestrator(clinic_config=config, llm_provider=mock_llm)
+    orchestrator, SessionFactory = orchestrator_setup(canned)
 
     response = orchestrator.process_message(
         user_text="Quanto custa a limpeza?",
@@ -34,30 +58,40 @@ def test_orchestrator_normal_flow():
     assert "R$ 180,00" in response.reply
     assert response.intent == "lead_qualification"
     assert response.lead_fields.name == "João"
-    assert response.handoff is False
+
+    # Verify database persistence
+    db = SessionFactory()
+    conv = db.query(ConversationModel).filter_by(session_id="test_session_1").first()
+    assert conv is not None
+    assert len(conv.messages) == 2  # user and model messages
+    assert conv.lead.name == "João"
+    assert conv.lead.is_complete is True  # all 3 fields fulfilled
+    db.close()
 
 
-def test_orchestrator_immediate_opt_out():
-    """Verify that keywords like 'parar' trigger immediate opt-out without calling LLM."""
-    config = load_clinic_config()
-    mock_llm = MockLLMProvider()
-    orchestrator = ConversationOrchestrator(clinic_config=config, llm_provider=mock_llm)
+def test_orchestrator_immediate_opt_out(orchestrator_setup):
+    """Verify that opt-out keywords set opted_out status in DB."""
+    orchestrator, SessionFactory = orchestrator_setup()
 
     response = orchestrator.process_message("Quero parar o atendimento", session_id="test_optout")
     assert response.intent == "opt_out"
     assert "Atendimento encerrado a seu pedido" in response.reply
 
-    # Subsequent message should inform that conversation is paused
+    # Verify in DB
+    db = SessionFactory()
+    conv = db.query(ConversationModel).filter_by(session_id="test_optout").first()
+    assert conv.status == "opted_out"
+    db.close()
+
+    # Subsequent message returns paused
     second_response = orchestrator.process_message("Olá de novo", session_id="test_optout")
     assert second_response.intent == "opt_out"
     assert "pausado" in second_response.reply
 
 
-def test_orchestrator_reset_command():
-    """Verify that 'reiniciar' resets an opted-out session."""
-    config = load_clinic_config()
-    mock_llm = MockLLMProvider()
-    orchestrator = ConversationOrchestrator(clinic_config=config, llm_provider=mock_llm)
+def test_orchestrator_reset_command(orchestrator_setup):
+    """Verify that 'reiniciar' resets an opted-out session in DB."""
+    orchestrator, SessionFactory = orchestrator_setup()
 
     orchestrator.process_message("parar", session_id="test_reset")
     reset_response = orchestrator.process_message("reiniciar", session_id="test_reset")
@@ -65,28 +99,33 @@ def test_orchestrator_reset_command():
     assert reset_response.intent == "greeting"
     assert "reiniciado" in reset_response.reply
 
+    # Verify status in DB reset to bot
+    db = SessionFactory()
+    conv = db.query(ConversationModel).filter_by(session_id="test_reset").first()
+    assert conv.status == "bot"
+    db.close()
 
-def test_orchestrator_handoff_behavior():
-    """Verify that a handoff response mutes the bot on subsequent messages."""
-    config = load_clinic_config()
+
+def test_orchestrator_handoff_behavior(orchestrator_setup):
+    """Verify that handoff updates status in DB and mutes subsequent bot replies."""
     canned_handoff = {
         "reply": "Estou transferindo para nossa equipe humana agora.",
         "intent": "handoff",
-        "lead_fields": {
-            "name": None,
-            "phone": None,
-            "phone_confirmed": False,
-            "desired_service": None,
-        },
+        "lead_fields": {"name": None, "phone": None, "phone_confirmed": False, "desired_service": None},
         "handoff": True,
         "handoff_reason": "health_urgency",
     }
-    mock_llm = MockLLMProvider(canned_response=json.dumps(canned_handoff))
-    orchestrator = ConversationOrchestrator(clinic_config=config, llm_provider=mock_llm)
+    orchestrator, SessionFactory = orchestrator_setup(canned_handoff)
 
     res1 = orchestrator.process_message("Estou com muita dor de dente", session_id="test_handoff")
     assert res1.handoff is True
-    assert res1.handoff_reason == "health_urgency"
+
+    # Verify status in DB
+    db = SessionFactory()
+    conv = db.query(ConversationModel).filter_by(session_id="test_handoff").first()
+    assert conv.status == "human"
+    assert conv.handoff_reason == "health_urgency"
+    db.close()
 
     # Next message
     res2 = orchestrator.process_message("Alguém aí?", session_id="test_handoff")
@@ -94,23 +133,16 @@ def test_orchestrator_handoff_behavior():
     assert "já foi transferido" in res2.reply
 
 
-def test_orchestrator_two_unrecognized_turns_trigger_handoff():
-    """Verify that 2 consecutive 'other' unrecognized turns trigger human handoff."""
-    config = load_clinic_config()
+def test_orchestrator_two_unrecognized_turns_trigger_handoff(orchestrator_setup):
+    """Verify that 2 consecutive unrecognized turns trigger handoff in DB."""
     canned_other = {
         "reply": "Desculpe, não entendi.",
         "intent": "other",
-        "lead_fields": {
-            "name": None,
-            "phone": None,
-            "phone_confirmed": False,
-            "desired_service": None,
-        },
+        "lead_fields": {"name": None, "phone": None, "phone_confirmed": False, "desired_service": None},
         "handoff": False,
         "handoff_reason": None,
     }
-    mock_llm = MockLLMProvider(canned_response=json.dumps(canned_other))
-    orchestrator = ConversationOrchestrator(clinic_config=config, llm_provider=mock_llm)
+    orchestrator, SessionFactory = orchestrator_setup(canned_other)
 
     # First turn
     r1 = orchestrator.process_message("asdfghjkl", session_id="test_twice")
@@ -121,3 +153,70 @@ def test_orchestrator_two_unrecognized_turns_trigger_handoff():
     assert r2.handoff is True
     assert r2.handoff_reason == "not_understood_twice"
     assert "transferindo seu contato" in r2.reply
+
+    # Verify DB
+    db = SessionFactory()
+    conv = db.query(ConversationModel).filter_by(session_id="test_twice").first()
+    assert conv.status == "human"
+    db.close()
+
+
+def test_full_lead_qualification_acceptance(orchestrator_setup):
+    """Acceptance Test F3: Full lead qualification saves completed lead in database."""
+    canned_step1 = {
+        "reply": "Olá! A limpeza dental custa R$ 180,00. Para agendarmos, qual seu nome?",
+        "intent": "lead_qualification",
+        "lead_fields": {
+            "name": "Mariana Souza",
+            "phone": "5511977776666",
+            "phone_confirmed": False,
+            "desired_service": "Limpeza Dental (Profilaxia)",
+        },
+        "handoff": False,
+        "handoff_reason": None,
+    }
+    orchestrator, SessionFactory = orchestrator_setup(canned_step1)
+
+    # Turn 1: user asks price, bot extracts name & service, phone not confirmed yet
+    orchestrator.process_message(
+        "Quanto é a limpeza? Meu nome é Mariana Souza",
+        session_id="mariana_lead",
+        user_phone="5511977776666",
+    )
+
+    db = SessionFactory()
+    lead1 = db.query(LeadModel).filter_by(phone="5511977776666").first()
+    assert lead1 is not None
+    assert lead1.name == "Mariana Souza"
+    assert lead1.is_complete is False
+    assert lead1.team_notified is False
+    db.close()
+
+    # Turn 2: user confirms phone
+    canned_step2 = {
+        "reply": "Perfeito, Mariana! Nossa equipe entrará em contato para agendar sua limpeza.",
+        "intent": "lead_qualification",
+        "lead_fields": {
+            "name": "Mariana Souza",
+            "phone": "5511977776666",
+            "phone_confirmed": True,
+            "desired_service": "Limpeza Dental (Profilaxia)",
+        },
+        "handoff": False,
+        "handoff_reason": None,
+    }
+    orchestrator.llm_provider = MockLLMProvider(canned_response=json.dumps(canned_step2))
+
+    orchestrator.process_message(
+        "Sim, pode confirmar esse número mesmo!",
+        session_id="mariana_lead",
+        user_phone="5511977776666",
+    )
+
+    db = SessionFactory()
+    lead2 = db.query(LeadModel).filter_by(phone="5511977776666").first()
+    assert lead2.is_complete is True
+    assert lead2.team_notified is True
+    assert lead2.phone_confirmed is True
+    assert lead2.desired_service == "Limpeza Dental (Profilaxia)"
+    db.close()

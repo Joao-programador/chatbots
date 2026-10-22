@@ -47,9 +47,7 @@ def parse_bot_response(raw_text: str) -> BotResponse:
     try:
         data = json.loads(json_str)
     except json.JSONDecodeError as e:
-        raise ValueError(
-            f"Failed to decode JSON from model output: {e}. Raw: {raw_text[:200]}"
-        ) from e
+        raise ValueError(f"Failed to decode JSON from model output: {e}. Raw: {raw_text[:200]}") from e
 
     if not isinstance(data, dict):
         raise TypeError("Model output JSON is not an object/dictionary.")

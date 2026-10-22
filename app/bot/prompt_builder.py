@@ -31,15 +31,11 @@ def build_system_prompt(
         if s.price is not None:
             services_text_list.append(f"- **{s.name}**: {s.description} (Valor: R$ {s.price:.2f})")
         else:
-            services_text_list.append(
-                f"- **{s.name}**: {s.description} (Valor: Sob avaliação individual na consulta)"
-            )
+            services_text_list.append(f"- **{s.name}**: {s.description} (Valor: Sob avaliação individual na consulta)")
     services_formatted = "\n".join(services_text_list)
 
     # Format payment methods
-    payments_formatted = (
-        ", ".join(clinic.payment_methods) if clinic.payment_methods else "A consultar"
-    )
+    payments_formatted = ", ".join(clinic.payment_methods) if clinic.payment_methods else "A consultar"
 
     # Format prohibited topics
     prohibited_list = "\n".join(f"- {topic}" for topic in clinic_config.prohibited_topics)

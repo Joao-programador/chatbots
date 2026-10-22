@@ -20,10 +20,11 @@ MVP de uma agência de automação para atendimento de clínicas (estética/odon
   - [x] Orquestrador de conversa (memória, opt-out, handoff por 2 falhas)
   - [x] Simulador interativo no terminal (scripts/chat_cli.py) e na Web (HTMX)
 
-- [ ] **Fase 3: Banco de Dados e Gestão de Leads**
-  - [ ] SQLAlchemy (SQLite local / Postgres em produção)
-  - [ ] Modelos de dados (Lead, Conversation, Message)
-  - [ ] Coleta progressiva de dados e exportação de leads (CSV)
+- [x] **Fase 3: Banco de Dados e Gestão de Leads** (Concluída)
+  - [x] Passo 3.1: SQLAlchemy (SQLite local / Postgres em produção) e Modelos (Lead, Conversation, Message)
+  - [x] Passo 3.2: Camada Repository, ciclo de vida do Lead, LGPD masking e rotina de purge
+  - [x] Passo 3.3: Orquestrador persistente no banco de dados e teste de aceitação
+  - [x] Passo 3.4: Exportação de leads (CSV Excel UTF-8 BOM), script CLI e tabela ao vivo no painel Web
 
 - [ ] **Fase 4: Transbordo Humano (Handoff) e Pausa**
   - [ ] Detecção de intenção de transbordo (reclamação, dor, negociação, pedido de atendente)

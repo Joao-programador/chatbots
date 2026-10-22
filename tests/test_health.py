@@ -3,8 +3,10 @@
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.db.database import init_db
 from app.main import app
 
+init_db()
 client = TestClient(app)
 
 
@@ -32,20 +34,25 @@ def test_home_page_endpoint():
 
 def test_web_chat_endpoint():
     """Test sending a message to the web chat endpoint."""
-    response = client.post("/chat", data={"message": "parar", "session_id": "test_web"})
+    import uuid
+
+    session_id = f"test_web_{uuid.uuid4().hex[:8]}"
+    response = client.post("/chat", data={"message": "parar", "session_id": session_id})
     assert response.status_code == 200
     assert "Atendimento encerrado a seu pedido" in response.text
 
 
 def test_web_chat_reset_endpoint():
     """Test resetting the web chat endpoint."""
-    response = client.post("/chat/reset", data={"session_id": "test_web"})
+    import uuid
+
+    session_id = f"test_web_{uuid.uuid4().hex[:8]}"
+    client.post("/chat", data={"message": "parar", "session_id": session_id})
+    response = client.post("/chat/reset", data={"session_id": session_id})
     assert response.status_code == 200
     assert "Conversa reiniciada" in response.text
 
 
 def test_active_client_yaml_exists():
     """Test that the active client YAML file defined in settings actually exists."""
-    assert settings.client_yaml_path.exists(), (
-        f"Client YAML not found at {settings.client_yaml_path}"
-    )
+    assert settings.client_yaml_path.exists(), f"Client YAML not found at {settings.client_yaml_path}"

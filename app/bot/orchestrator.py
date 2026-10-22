@@ -1,195 +1,248 @@
-"""Conversation orchestrator managing state, multi-turn history, opt-out, and handoff."""
+"""Conversation orchestrator managing persistent database state, history, opt-out, and leads."""
 
 import logging
-from dataclasses import dataclass, field
+from typing import Callable
+
+from sqlalchemy.orm import Session
 
 from app.bot.clinic_config import ClinicConfig, load_clinic_config
 from app.bot.parser import get_safe_fallback_response, parse_bot_response
 from app.bot.prompt_builder import build_system_prompt
 from app.bot.schemas import BotResponse, LeadFields
+from app.db.database import SessionLocal
+from app.db.models import ConversationModel
+from app.db.repository import ChatbotRepository
 from app.llm.base import LLMMessage, LLMProvider
 from app.llm.factory import get_llm_provider
+from app.services.lead_service import LeadService
 
 logger = logging.getLogger(__name__)
 
 MAX_HISTORY_MESSAGES = 10
-OPT_OUT_KEYWORDS = {
-    "parar",
-    "sair",
-    "cancelar",
-    "optout",
-    "opt-out",
-    "pare",
-    "não quero mais",
-}
-
-
-@dataclass
-class ConversationSession:
-    """Stores the in-memory state of a conversation with a patient."""
-
-    session_id: str
-    phone: str | None = None
-    history: list[LLMMessage] = field(default_factory=list)
-    lead: LeadFields = field(default_factory=LeadFields)
-    is_first_message: bool = True
-    is_opted_out: bool = False
-    is_handed_off: bool = False
-    handoff_reason: str | None = None
-    unrecognized_count: int = 0
+OPT_OUT_KEYWORDS = {"parar", "sair", "cancelar", "optout", "opt-out", "pare", "não quero mais"}
 
 
 class ConversationOrchestrator:
-    """Orchestrates conversations, LLM calls, retries, and business rules."""
+    """Orchestrates conversations, LLM calls, retries, and database persistence."""
 
     def __init__(
         self,
         clinic_config: ClinicConfig | None = None,
         llm_provider: LLMProvider | None = None,
+        session_factory: Callable[[], Session] | None = None,
+        lead_service: LeadService | None = None,
     ):
         self.clinic_config = clinic_config or load_clinic_config()
         self.llm_provider = llm_provider or get_llm_provider()
-        self.sessions: dict[str, ConversationSession] = {}
+        self.session_factory = session_factory or SessionLocal
+        self.lead_service = lead_service or LeadService()
+        self.consecutive_unrecognized: dict[str, int] = {}
 
-    def get_or_create_session(
-        self, session_id: str, phone: str | None = None
-    ) -> ConversationSession:
-        """Retrieve existing session or initialize a new one."""
-        if session_id not in self.sessions:
-            session = ConversationSession(session_id=session_id, phone=phone)
-            if phone:
-                session.lead.phone = phone
-            self.sessions[session_id] = session
-        return self.sessions[session_id]
+    def reset_session(self, session_id: str, db: Session | None = None) -> None:
+        """Reset conversation status back to 'bot' and clear unrecognized count."""
+        close_db = False
+        if db is None:
+            db = self.session_factory()
+            close_db = True
 
-    def reset_session(self, session_id: str) -> None:
-        """Reset the conversation session to a fresh state."""
-        if session_id in self.sessions:
-            del self.sessions[session_id]
+        try:
+            conv = db.query(ConversationModel).filter(ConversationModel.session_id == session_id).first()
+            if conv:
+                conv.status = "bot"
+                conv.handoff_reason = None
+                db.commit()
+            self.consecutive_unrecognized[session_id] = 0
+        finally:
+            if close_db:
+                db.close()
 
     def process_message(
         self,
         user_text: str,
         session_id: str = "default",
         user_phone: str | None = None,
+        external_message_id: str | None = None,
+        db: Session | None = None,
     ) -> BotResponse:
-        """Process incoming user message through the bot pipeline.
+        """Process incoming user message through the database-backed pipeline.
 
         Args:
-            user_text: Raw message text from the user.
-            session_id: Unique session or contact identifier.
-            user_phone: Patient's phone number.
+            user_text: Raw message text from user.
+            session_id: Unique identifier for conversation.
+            user_phone: Phone number of the patient.
+            external_message_id: WhatsApp message ID for idempotency.
+            db: Optional active database session.
 
         Returns:
             Structured BotResponse with reply and metadata.
         """
-        session = self.get_or_create_session(session_id, phone=user_phone)
-        cleaned_text = user_text.strip()
+        close_db = False
+        if db is None:
+            db = self.session_factory()
+            close_db = True
 
-        # 1. Check for reset command first
-        if cleaned_text.lower() in {"reiniciar", "reset", "inicio", "início"}:
-            self.reset_session(session_id)
-            session = self.get_or_create_session(session_id, phone=user_phone)
-            return BotResponse(
-                reply=f"Atendimento reiniciado! Olá, seja bem-vindo(a) à {self.clinic_config.clinic.name}. Como posso ajudar?",
-                intent="greeting",
-                lead_fields=session.lead,
-                handoff=False,
+        try:
+            repo = ChatbotRepository(db)
+            conv = repo.get_or_create_conversation(
+                session_id=session_id,
+                clinic_name=self.clinic_config.clinic.name,
+                user_phone=user_phone,
             )
 
-        # 2. Check for opt-out keywords
-        words = set(cleaned_text.lower().split())
-        is_optout = bool(words & OPT_OUT_KEYWORDS) or any(
-            phrase in cleaned_text.lower() for phrase in ["parar", "cancelar atendimento", "sair"]
-        )
-        if is_optout:
-            session.is_opted_out = True
-            return BotResponse(
-                reply="Atendimento encerrado a seu pedido. Se precisar de nós no futuro, basta mandar uma nova mensagem! Tenha um ótimo dia.",
-                intent="opt_out",
-                lead_fields=session.lead,
-                handoff=False,
-            )
+            cleaned_text = user_text.strip()
 
-        # 3. Check if contact previously opted out
-        if session.is_opted_out:
-            return BotResponse(
-                reply="Seu atendimento está pausado devido ao pedido de encerramento. Se desejar reiniciar, basta digitar 'reiniciar'.",
-                intent="opt_out",
-                lead_fields=session.lead,
-                handoff=False,
-            )
-
-        # 4. Check if conversation was already handed off to a human
-        if session.is_handed_off:
-            return BotResponse(
-                reply="Este atendimento já foi transferido para um atendente da nossa equipe humana. Aguarde um instante que entraremos em contato!",
-                intent="handoff",
-                lead_fields=session.lead,
-                handoff=True,
-                handoff_reason=session.handoff_reason or "already_handed_off",
-            )
-
-        # 5. Build system prompt and prepare history
-        system_prompt = build_system_prompt(
-            clinic_config=self.clinic_config,
-            current_lead=session.lead,
-            is_first_message=session.is_first_message,
-            user_phone=session.phone,
-        )
-
-        # Append current user message to session history
-        session.history.append(LLMMessage(role="user", content=cleaned_text))
-        context_messages = session.history[-MAX_HISTORY_MESSAGES:]
-
-        # 6. Call LLM with retry for invalid JSON
-        bot_response = self._call_llm_with_retry(
-            system_instruction=system_prompt,
-            messages=context_messages,
-            session=session,
-        )
-
-        # 7. Update session state
-        session.is_first_message = False
-
-        # Merge extracted lead fields
-        self._update_lead_fields(session.lead, bot_response.lead_fields)
-
-        # Handle handoff
-        if bot_response.handoff:
-            session.is_handed_off = True
-            session.handoff_reason = bot_response.handoff_reason
-
-        # Handle opt-out
-        if bot_response.intent == "opt_out":
-            session.is_opted_out = True
-
-        # Handle 2 consecutive unrecognized turns
-        if bot_response.intent == "other":
-            session.unrecognized_count += 1
-            if session.unrecognized_count >= 2:
-                bot_response.handoff = True
-                bot_response.handoff_reason = "not_understood_twice"
-                bot_response.reply = (
-                    "Não consegui compreender perfeitamente a sua solicitação. "
-                    "Para te dar o melhor atendimento, estou transferindo seu contato "
-                    "para um de nossos atendentes humanos continuar por aqui!"
+            # 1. Check for reset command
+            if cleaned_text.lower() in {"reiniciar", "reset", "inicio", "início"}:
+                self.reset_session(session_id, db=db)
+                return BotResponse(
+                    reply=f"Atendimento reiniciado! Olá, seja bem-vindo(a) à {self.clinic_config.clinic.name}. Como posso ajudar?",
+                    intent="greeting",
+                    lead_fields=LeadFields(phone=conv.user_phone),
+                    handoff=False,
                 )
-                session.is_handed_off = True
-                session.handoff_reason = bot_response.handoff_reason
-        else:
-            session.unrecognized_count = 0
 
-        # Append assistant reply to history
-        session.history.append(LLMMessage(role="model", content=bot_response.reply))
+            # 2. Check if contact previously opted out
+            if conv.status == "opted_out":
+                return BotResponse(
+                    reply="Seu atendimento está pausado devido ao pedido de encerramento. Se desejar reiniciar, basta digitar 'reiniciar'.",
+                    intent="opt_out",
+                    lead_fields=LeadFields(
+                        name=conv.lead.name if conv.lead else None,
+                        phone=conv.lead.phone if conv.lead else user_phone,
+                    ),
+                    handoff=False,
+                )
 
-        return bot_response
+            # 3. Check for immediate opt-out keywords
+            words = set(cleaned_text.lower().split())
+            is_optout = bool(words & OPT_OUT_KEYWORDS) or any(
+                phrase in cleaned_text.lower() for phrase in ["parar", "cancelar atendimento", "sair", "não quero mais"]
+            )
+            if is_optout:
+                repo.update_conversation_status(conv.id, status="opted_out")
+                repo.add_message(conv.id, role="user", content=cleaned_text, external_message_id=external_message_id)
+                reply_text = "Atendimento encerrado a seu pedido. Se precisar de nós no futuro, basta mandar uma nova mensagem! Tenha um ótimo dia."
+                repo.add_message(conv.id, role="model", content=reply_text)
+                return BotResponse(
+                    reply=reply_text,
+                    intent="opt_out",
+                    lead_fields=LeadFields(
+                        name=conv.lead.name if conv.lead else None,
+                        phone=conv.lead.phone if conv.lead else user_phone,
+                    ),
+                    handoff=False,
+                )
+
+            # 4. Check if conversation was already handed off to a human
+            if conv.status == "human":
+                return BotResponse(
+                    reply="Este atendimento já foi transferido para um atendente da nossa equipe humana. Aguarde um instante que entraremos em contato!",
+                    intent="handoff",
+                    lead_fields=LeadFields(
+                        name=conv.lead.name if conv.lead else None,
+                        phone=conv.lead.phone if conv.lead else user_phone,
+                        desired_service=conv.lead.desired_service if conv.lead else None,
+                    ),
+                    handoff=True,
+                    handoff_reason=conv.handoff_reason or "already_handed_off",
+                )
+
+            # 5. Persist user message to database
+            repo.add_message(
+                conversation_id=conv.id,
+                role="user",
+                content=cleaned_text,
+                external_message_id=external_message_id,
+            )
+
+            # Load recent messages and lead state from DB
+            recent_db_messages = repo.get_recent_messages(conv.id, limit=MAX_HISTORY_MESSAGES)
+            is_first_message = len(recent_db_messages) <= 1
+
+            current_lead = LeadFields(
+                name=conv.lead.name if conv.lead else None,
+                phone=conv.lead.phone if conv.lead else user_phone,
+                phone_confirmed=conv.lead.phone_confirmed if conv.lead else False,
+                desired_service=conv.lead.desired_service if conv.lead else None,
+            )
+
+            # 6. Build system prompt
+            system_prompt = build_system_prompt(
+                clinic_config=self.clinic_config,
+                current_lead=current_lead,
+                is_first_message=is_first_message,
+                user_phone=conv.user_phone,
+            )
+
+            # Convert database messages to LLMMessage
+            llm_messages = [LLMMessage(role=m.role, content=m.content) for m in recent_db_messages]
+
+            # 7. Call LLM with retry
+            bot_response = self._call_llm_with_retry(
+                system_instruction=system_prompt,
+                messages=llm_messages,
+                current_lead=current_lead,
+            )
+
+            # 8. Persist assistant reply to database
+            repo.add_message(
+                conversation_id=conv.id,
+                role="model",
+                content=bot_response.reply,
+            )
+
+            # 9. Update lead qualification in database and check completion
+            self.lead_service.process_qualification_turn(
+                repository=repo,
+                conversation_id=conv.id,
+                clinic_config=self.clinic_config,
+                lead_fields=bot_response.lead_fields,
+            )
+
+            # 10. Handle handoff state
+            if bot_response.handoff:
+                repo.update_conversation_status(
+                    conv.id,
+                    status="human",
+                    handoff_reason=bot_response.handoff_reason,
+                )
+
+            # 11. Handle opt-out in LLM response
+            if bot_response.intent == "opt_out":
+                repo.update_conversation_status(conv.id, status="opted_out")
+
+            # 12. Handle 2 consecutive unrecognized turns
+            count = self.consecutive_unrecognized.get(session_id, 0)
+            if bot_response.intent == "other":
+                count += 1
+                self.consecutive_unrecognized[session_id] = count
+                if count >= 2:
+                    bot_response.handoff = True
+                    bot_response.handoff_reason = "not_understood_twice"
+                    bot_response.reply = (
+                        "Não consegui compreender perfeitamente a sua solicitação. "
+                        "Para te dar o melhor atendimento, estou transferindo seu contato "
+                        "para um de nossos atendentes humanos continuar por aqui!"
+                    )
+                    repo.update_conversation_status(
+                        conv.id,
+                        status="human",
+                        handoff_reason="not_understood_twice",
+                    )
+            else:
+                self.consecutive_unrecognized[session_id] = 0
+
+            return bot_response
+
+        finally:
+            if close_db:
+                db.close()
 
     def _call_llm_with_retry(
         self,
         system_instruction: str,
         messages: list[LLMMessage],
-        session: ConversationSession,
+        current_lead: LeadFields,
     ) -> BotResponse:
         """Call LLM with 1 retry on invalid JSON, falling back to safe response."""
         try:
@@ -224,15 +277,4 @@ class ConversationOrchestrator:
                 "Segunda tentativa falhou: %s. Acionando resposta segura e transbordo.",
                 second_error,
             )
-            return get_safe_fallback_response(reason="llm_json_error", current_lead=session.lead)
-
-    def _update_lead_fields(self, current_lead: LeadFields, new_fields: LeadFields) -> None:
-        """Merge newly collected lead fields into existing lead."""
-        if new_fields.name and not current_lead.name:
-            current_lead.name = new_fields.name
-        if new_fields.phone and not current_lead.phone:
-            current_lead.phone = new_fields.phone
-        if new_fields.phone_confirmed:
-            current_lead.phone_confirmed = True
-        if new_fields.desired_service:
-            current_lead.desired_service = new_fields.desired_service
+            return get_safe_fallback_response(reason="llm_json_error", current_lead=current_lead)

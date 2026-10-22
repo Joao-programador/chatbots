@@ -1,21 +1,16 @@
 # Estado Atual do Projeto
 
 **Data:** 2026-10-22  
-**Fase Atual:** Fase 2 — Cérebro no Terminal (Concluída com Sucesso!)  
-**Passo Atual:** Passo 2.4 — Orquestrador, Simulador CLI e Web (Concluído)  
-**Status:** Aguardando validação do usuário para iniciar o planejamento da Fase 3  
+**Fase Atual:** Fase 3 — Banco de Dados e Gestão de Leads (Concluída ✅)  
+**Passo Atual:** Finalização e Sincronização Git  
+**Status:** Fase 3 concluída com 36 testes passando (100% verde)  
 
 ## Últimas Ações Realizadas
-- Autenticação e integração real com o Google AI Studio via SDK oficial `google-genai`.
-- Criado o Orquestrador de Conversa [app/bot/orchestrator.py](app/bot/orchestrator.py) com gestão de histórico (últimas N mensagens), detecção de opt-out ("parar"/"sair"), bloqueio de bot em handoff, 2 tentativas consecutivas sem entendimento acionando transbordo, e retry automático em falhas de JSON.
-- Criado o simulador de terminal [scripts/chat_cli.py](scripts/chat_cli.py) com suporte a UTF-8/emojis.
-- Criado o simulador de chat visual estilo WhatsApp na interface web em Python + HTMX + Tailwind em [http://127.0.0.1:8000](http://127.0.0.1:8000).
-- Suíte completa de 23 testes automatizados rodando 100% verde (`pytest`).
-- Código 100% formatado e validado com o `ruff`.
-- Servidor FastAPI rodando em segundo plano.
+- Criado o serviço de exportação [app/services/export_service.py](app/services/export_service.py) com compatibilidade com Microsoft Excel (`utf-8-sig`).
+- Criado o utilitário de terminal [scripts/export_leads.py](scripts/export_leads.py) para extração instantânea dos contatos do banco SQLite.
+- Integrado o painel web em [app/main.py](app/main.py) e [app/templates/index.html](app/templates/index.html) com tabela ao vivo de leads (HTMX) e botão de download direto para planilha CSV (`/leads/export.csv`).
+- Criada a suíte de testes [tests/test_export_csv.py](tests/test_export_csv.py) validando geração de CSV, integridade de cabeçalhos e download HTTP.
+- Executados `ruff` e `pytest`: **36 testes automatizados passando 100% verdes**.
 
 ## Próximo Passo
-- Transição para a **Fase 3 (F3: Banco de Dados e Gestão de Leads)**:
-  - Modelagem SQLAlchemy (`Lead`, `Conversation`, `Message`)
-  - Salvamento automático de leads qualificados no banco SQLite local (com suporte a Postgres em produção)
-  - Endpoint e script de exportação de leads para CSV (e opcional Google Sheets).
+- Iniciar a **Fase 4: Transbordo Humano (Handoff) e Pausa Automática**.

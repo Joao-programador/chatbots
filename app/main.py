@@ -1,19 +1,32 @@
 """Main FastAPI application entrypoint."""
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
 from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
+from app.db.database import SessionLocal, init_db
+from app.db.repository import ChatbotRepository
+from app.services.export_service import export_leads_to_csv
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifecycle events: initialize database tables on startup."""
+    init_db()
+    yield
+
 
 # Create FastAPI instance
 app = FastAPI(
     title="Clinic WhatsApp Bot API",
     description="MVP de Chatbot com IA para atendimento de clínicas estéticas e odontológicas.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 # Setup Jinja2 template directory
@@ -41,17 +54,24 @@ def health_check() -> dict:
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     """Home dashboard rendered with Python + Jinja2 + HTMX + Tailwind CSS."""
-    return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={
-            "version": "0.1.0",
-            "environment": settings.environment,
-            "active_client": settings.active_client,
-            "llm_provider": settings.llm_provider,
-            "gemini_model": settings.gemini_model,
-        },
-    )
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        leads = repo.list_leads()
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "version": "0.1.0",
+                "environment": settings.environment,
+                "active_client": settings.active_client,
+                "llm_provider": settings.llm_provider,
+                "gemini_model": settings.gemini_model,
+                "leads": leads,
+            },
+        )
+    finally:
+        db.close()
 
 
 @app.post("/chat", response_class=HTMLResponse)
@@ -119,3 +139,76 @@ def reset_chat(session_id: str = Form("web_user")):
         </div>
         """
     )
+
+
+@app.get("/leads", response_class=HTMLResponse)
+def list_leads_partial():
+    """Return an HTMX partial HTML table of all captured leads."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        leads = repo.list_leads()
+
+        if not leads:
+            return HTMLResponse(
+                """
+                <div class="text-center py-6 text-slate-500 text-xs">
+                    Nenhum lead qualificado no banco ainda. Converse com o bot para capturar!
+                </div>
+                """
+            )
+
+        rows = []
+        for lead in leads:
+            status_badge = (
+                '<span class="px-2 py-0.5 text-[10px] bg-emerald-500/20 text-emerald-400 rounded-full font-semibold border border-emerald-500/30">Completo</span>'
+                if lead.is_complete
+                else '<span class="px-2 py-0.5 text-[10px] bg-amber-500/20 text-amber-400 rounded-full font-semibold border border-amber-500/30">Em qualificação</span>'
+            )
+            rows.append(
+                f"""
+                <tr class="border-b border-slate-800/60 hover:bg-slate-800/30 text-xs">
+                    <td class="py-2.5 px-3 font-medium text-white">{lead.name or "Pendente"}</td>
+                    <td class="py-2.5 px-3 text-slate-300">{lead.phone or "-"}</td>
+                    <td class="py-2.5 px-3 text-slate-300">{lead.desired_service or "-"}</td>
+                    <td class="py-2.5 px-3 text-center">{status_badge}</td>
+                </tr>
+                """
+            )
+
+        table_html = f"""
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="border-b border-slate-800 text-[11px] text-slate-400 font-semibold uppercase tracking-wider">
+                    <th class="py-2 px-3">Paciente</th>
+                    <th class="py-2 px-3">Telefone</th>
+                    <th class="py-2 px-3">Serviço</th>
+                    <th class="py-2 px-3 text-center">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(rows)}
+            </tbody>
+        </table>
+        """
+        return HTMLResponse(table_html)
+    finally:
+        db.close()
+
+
+@app.get("/leads/export.csv")
+def export_leads_csv():
+    """Download leads as a CSV spreadsheet encoded in UTF-8 with BOM for Excel."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        leads = repo.list_leads()
+        csv_text = export_leads_to_csv(leads)
+        # Encode with utf-8-sig (with BOM) for instant perfect formatting in Excel
+        return Response(
+            content=csv_text.encode("utf-8-sig"),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="leads_clinica.csv"'},
+        )
+    finally:
+        db.close()
