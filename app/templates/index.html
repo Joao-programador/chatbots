@@ -8,6 +8,11 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- HTMX via CDN -->
   <script src="https://unpkg.com/htmx.org@1.9.11"></script>
+  <style>
+    .htmx-indicator { display: none !important; }
+    .htmx-request .htmx-indicator,
+    .htmx-request.htmx-indicator { display: flex !important; }
+  </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-6 selection:bg-emerald-500 selection:text-black">
   <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -138,6 +143,11 @@
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
               <span class="text-[11px] text-emerald-400">online</span>
+              <span id="header-typing" class="htmx-indicator text-[11px] text-emerald-300 font-semibold items-center gap-1">
+                <span>•</span>
+                <span class="text-emerald-400">digitando</span>
+                <span class="animate-pulse">...</span>
+              </span>
             </div>
           </div>
         </div>
@@ -157,6 +167,20 @@
             💬 Digite uma mensagem abaixo para iniciar a conversa!
           </span>
         </div>
+      </div>
+
+      <!-- Indicador Visual de Digitando (estilo WhatsApp) -->
+      <div id="typing-indicator" class="htmx-indicator px-5 py-2.5 bg-slate-950/90 border-t border-slate-800/70 items-center justify-between">
+        <div class="flex items-center gap-2 bg-slate-800/90 text-slate-300 text-xs rounded-xl px-3.5 py-1.5 border border-slate-700/60 shadow">
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <span class="text-[11px] font-medium text-emerald-300">Assistente virtual está digitando</span>
+          <span class="flex gap-1 items-center ml-1">
+            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce"></span>
+          </span>
+        </div>
+        <span class="text-[10px] text-slate-500 font-mono animate-pulse">Consultando cérebro IA...</span>
       </div>
 
       <!-- Barra de Ações Rápidas & Teste de Transbordo (Fase 4) -->
@@ -205,6 +229,8 @@
           hx-post="/chat" 
           hx-target="#chat-messages" 
           hx-swap="beforeend"
+          hx-indicator="#typing-indicator, #header-typing"
+          hx-disabled-elt="#submit-btn, #message-input"
           hx-on::after-request="this.reset(); document.getElementById('from-me-toggle').checked = false; document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight; htmx.ajax('GET', '/leads', '#leads-container');"
           class="space-y-2">
           
@@ -216,10 +242,11 @@
               placeholder="Digite como paciente (ou como recepcionista se marcar abaixo)..." 
               required 
               autocomplete="off"
-              class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 transition-colors">
+              class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 disabled:opacity-50 transition-colors">
             <button 
+              id="submit-btn"
               type="submit" 
-              class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
+              class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
               <span>Enviar</span>
               <span>➤</span>
             </button>
