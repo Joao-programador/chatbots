@@ -281,6 +281,18 @@ def export_leads_csv():
         db.close()
 
 
+@app.get("/metrics")
+@app.get("/api/metrics")
+def get_metrics(clinic: str | None = None):
+    """Return consolidated agency metrics for conversations, leads, conversions, and handoffs."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        return repo.get_agency_metrics(clinic_name=clinic)
+    finally:
+        db.close()
+
+
 @app.post("/webhook/evolution")
 async def evolution_webhook(
     request: Request,

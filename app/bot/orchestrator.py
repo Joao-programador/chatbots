@@ -10,6 +10,7 @@ from app.bot.guardrails import check_input_guardrails, enforce_price_guardrail
 from app.bot.handoff import detect_handoff_trigger, is_reactivation_command
 from app.bot.parser import get_safe_fallback_response, parse_bot_response
 from app.bot.prompt_builder import build_system_prompt
+from app.bot.rate_limiter import InMemoryRateLimiter
 from app.bot.schemas import BotResponse, LeadFields
 from app.db.database import SessionLocal
 from app.db.models import ConversationModel
@@ -33,11 +34,13 @@ class ConversationOrchestrator:
         llm_provider: LLMProvider | None = None,
         session_factory: Callable[[], Session] | None = None,
         lead_service: LeadService | None = None,
+        rate_limiter: InMemoryRateLimiter | None = None,
     ):
         self.clinic_config = clinic_config or load_clinic_config()
         self.llm_provider = llm_provider or get_llm_provider()
         self.session_factory = session_factory or SessionLocal
         self.lead_service = lead_service or LeadService()
+        self.rate_limiter = rate_limiter or InMemoryRateLimiter(max_requests=20, window_seconds=60)
         self.consecutive_unrecognized: dict[str, int] = {}
 
     def reset_session(self, session_id: str, db: Session | None = None) -> None:
@@ -222,6 +225,22 @@ class ConversationOrchestrator:
                     lead_fields=LeadFields(phone=conv.user_phone),
                     handoff=False,
                 )
+
+            # 3.5 Rate limit check (anti-spam / token exhaustion protection)
+            identifier = user_phone or session_id
+            if self.rate_limiter and identifier:
+                allowed, retry_after = self.rate_limiter.is_allowed(identifier)
+                if not allowed:
+                    warning_msg = self.rate_limiter.get_rate_limit_message(retry_after)
+                    repo.add_message(conv.id, role="user", content=cleaned_text, external_message_id=external_message_id)
+                    repo.add_message(conv.id, role="model", content=warning_msg)
+                    return BotResponse(
+                        reply=warning_msg,
+                        intent="other",
+                        lead_fields=current_lead,
+                        handoff=False,
+                        handoff_reason=None,
+                    )
 
             # 4. Check if contact previously opted out
             if conv.status == "opted_out":

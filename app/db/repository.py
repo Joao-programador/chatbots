@@ -169,3 +169,61 @@ class ChatbotRepository:
             count,
         )
         return count
+
+    def get_agency_metrics(self, clinic_name: str | None = None) -> dict:
+        """Calculate aggregate performance and conversion metrics for agency monitoring."""
+        conv_query = self.db.query(ConversationModel)
+        lead_query = self.db.query(LeadModel)
+
+        if clinic_name:
+            conv_query = conv_query.filter(ConversationModel.clinic_name == clinic_name)
+            lead_query = lead_query.filter(LeadModel.clinic_name == clinic_name)
+
+        total_conversations = conv_query.count()
+        total_messages = (
+            self.db.query(MessageModel).count()
+            if not clinic_name
+            else (
+                self.db.query(MessageModel)
+                .join(ConversationModel, MessageModel.conversation_id == ConversationModel.id)
+                .filter(ConversationModel.clinic_name == clinic_name)
+                .count()
+            )
+        )
+
+        all_leads = lead_query.all()
+        total_leads = len(all_leads)
+        completed_leads = sum(1 for lead in all_leads if lead.is_complete)
+
+        conversion_rate = (
+            round((completed_leads / total_conversations) * 100, 1)
+            if total_conversations > 0
+            else 0.0
+        )
+
+        status_counts: dict[str, int] = {}
+        handoffs_by_reason: dict[str, int] = {}
+        for conv in conv_query.all():
+            status_counts[conv.status] = status_counts.get(conv.status, 0) + 1
+            if conv.handoff_reason:
+                handoffs_by_reason[conv.handoff_reason] = handoffs_by_reason.get(conv.handoff_reason, 0) + 1
+
+        top_services: dict[str, int] = {}
+        for lead in all_leads:
+            if lead.desired_service:
+                svc = lead.desired_service.strip().title()
+                top_services[svc] = top_services.get(svc, 0) + 1
+
+        return {
+            "clinic_name": clinic_name or "Todas as Clínicas",
+            "total_conversations": total_conversations,
+            "total_messages": total_messages,
+            "total_leads": total_leads,
+            "completed_leads": completed_leads,
+            "conversion_rate_percent": conversion_rate,
+            "status_distribution": status_counts,
+            "handoff_count": sum(handoffs_by_reason.values()),
+            "handoffs_by_reason": handoffs_by_reason,
+            "top_services": top_services,
+        }
+
