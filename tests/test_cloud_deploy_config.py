@@ -10,16 +10,16 @@ from app.db.database import normalize_database_url
 
 
 def test_normalize_database_url_converts_postgres_scheme():
-    """Verify that 'postgres://' from Railway/Render is normalized to 'postgresql://'."""
+    """Verify that 'postgres://' from Railway/Render is normalized to 'postgresql+psycopg://'."""
     raw_cloud_url = "postgres://user:secret@db.railway.internal:5432/railway"
     normalized = normalize_database_url(raw_cloud_url)
-    assert normalized == "postgresql://user:secret@db.railway.internal:5432/railway"
+    assert normalized == "postgresql+psycopg://user:secret@db.railway.internal:5432/railway"
 
 
 def test_normalize_database_url_preserves_sqlite_and_postgresql():
-    """Verify that sqlite:/// and postgresql:// URLs remain unchanged."""
+    """Verify that sqlite:/// and explicit driver URLs remain unchanged."""
     sqlite_url = "sqlite:///./clinic_bot.db"
-    pg_url = "postgresql://user:secret@localhost:5432/clinic"
+    pg_url = "postgresql+psycopg2://user:secret@localhost:5432/clinic"
     assert normalize_database_url(sqlite_url) == sqlite_url
     assert normalize_database_url(pg_url) == pg_url
 

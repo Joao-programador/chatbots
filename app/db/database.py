@@ -9,14 +9,16 @@ from app.config import settings
 
 
 def normalize_database_url(url: str) -> str:
-    """Normalize DATABASE_URL for SQLAlchemy 2.0 compatibility on Railway/Render.
+    """Normalize DATABASE_URL for SQLAlchemy 2.0+ compatibility on Railway/Render.
 
-    Cloud providers often emit 'postgres://user:pass@host/db', which SQLAlchemy 2.0
-    requires to be 'postgresql://user:pass@host/db'.
+    Cloud providers often emit 'postgres://user:pass@host/db', which SQLAlchemy 2.0+
+    requires to be 'postgresql+psycopg://user:pass@host/db'.
     """
     cleaned = url.strip()
     if cleaned.startswith("postgres://"):
-        return cleaned.replace("postgres://", "postgresql://", 1)
+        return cleaned.replace("postgres://", "postgresql+psycopg://", 1)
+    if cleaned.startswith("postgresql://") and not cleaned.startswith("postgresql+"):
+        return cleaned.replace("postgresql://", "postgresql+psycopg://", 1)
     return cleaned
 
 
