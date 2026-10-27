@@ -87,3 +87,11 @@ def test_web_chat_reset_endpoint():
 def test_active_client_yaml_exists():
     """Test that the active client YAML file defined in settings actually exists."""
     assert settings.client_yaml_path.exists(), f"Client YAML not found at {settings.client_yaml_path}"
+
+
+def test_init_evolution_schema_endpoint():
+    """Test that the /admin/init-evolution-schema endpoint executes and returns 200."""
+    response = client.get("/admin/init-evolution-schema")
+    assert response.status_code == 200
+    assert response.json()["status"] == "success"
+

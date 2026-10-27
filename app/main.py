@@ -293,6 +293,26 @@ def get_metrics(clinic: str | None = None):
         db.close()
 
 
+@app.get("/admin/init-evolution-schema")
+def init_evolution_schema():
+    """Create dedicated 'evolution' schema in PostgreSQL for Evolution API."""
+    db = SessionLocal()
+    try:
+        from sqlalchemy import text
+        bind = db.get_bind()
+        if bind.dialect.name == "postgresql":
+            db.execute(text("CREATE SCHEMA IF NOT EXISTS evolution;"))
+            db.commit()
+            return {"status": "success", "message": "Schema 'evolution' criado com sucesso no PostgreSQL!"}
+        return {"status": "success", "message": "Ambiente local (SQLite) não requer schemas separados."}
+    except Exception as e:
+        logger.error("Erro ao criar schema evolution: %s", e)
+        return {"status": "error", "detail": str(e)}
+    finally:
+        db.close()
+
+
+
 @app.post("/webhook/evolution")
 async def evolution_webhook(
     request: Request,
