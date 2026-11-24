@@ -143,3 +143,27 @@ def parse_meta_webhook(payload: dict) -> list[ParsedWebhookMessage]:
                 )
 
     return parsed_messages
+
+
+def extract_meta_statuses(payload: dict) -> list[dict]:
+    """Extract delivery, read, or failed status callbacks from Meta Cloud API webhooks."""
+    if payload.get("object") != "whatsapp_business_account":
+        return []
+
+    statuses: list[dict] = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            phone_number_id = value.get("metadata", {}).get("phone_number_id")
+            for st in value.get("statuses", []):
+                statuses.append(
+                    {
+                        "id": st.get("id"),
+                        "status": st.get("status"),
+                        "recipient_id": st.get("recipient_id"),
+                        "timestamp": st.get("timestamp"),
+                        "phone_number_id": phone_number_id,
+                        "errors": st.get("errors", []),
+                    }
+                )
+    return statuses

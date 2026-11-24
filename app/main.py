@@ -3,14 +3,14 @@
 import hmac
 import json
 import logging
+from collections import deque
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
-
-logger = logging.getLogger(__name__)
 
 from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
@@ -19,8 +19,28 @@ from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
-from app.whatsapp.meta_parser import parse_meta_webhook, verify_meta_signature
+from app.whatsapp.meta_parser import extract_meta_statuses, parse_meta_webhook, verify_meta_signature
 from app.whatsapp.parser import ParsedWebhookMessage, parse_evolution_webhook
+
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(levelname)s: %(name)s - %(message)s",
+    )
+
+logger = logging.getLogger(__name__)
+_recent_meta_events: deque[dict] = deque(maxlen=25)
+
+
+def _record_meta_event(kind: str, **details) -> None:
+    """Record non-secret WhatsApp/Meta diagnostic events in a bounded ring buffer."""
+    _recent_meta_events.appendleft(
+        {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "kind": kind,
+            **details,
+        }
+    )
 
 
 @asynccontextmanager
@@ -320,8 +340,24 @@ def init_evolution_schema():
 async def _send_whatsapp_reply(phone: str, reply: str) -> None:
     """Send a reply via the active WhatsApp gateway and log delivery issues."""
     result = await whatsapp_gateway.send_text_message(to_phone=phone, text=reply)
+    _record_meta_event(
+        "outbound_result",
+        gateway=type(whatsapp_gateway).__name__,
+        to_phone=phone,
+        success=result.success,
+        message_id=result.message_id,
+        error=result.error,
+        reply_preview=reply[:80],
+    )
     if not result.success:
         logger.error("Falha ao enviar resposta WhatsApp para %s: %s", phone, result.error)
+    else:
+        logger.info(
+            "Resposta WhatsApp enviada para %s (gateway=%s, id=%s).",
+            phone,
+            type(whatsapp_gateway).__name__,
+            result.message_id,
+        )
 
 
 async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict:
@@ -358,6 +394,8 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
         )
         if bot_response.reply:
             await _send_whatsapp_reply(parsed.sender_phone, bot_response.reply)
+        else:
+            _record_meta_event("reply_skipped", to_phone=parsed.sender_phone, reason="empty_reply_audio")
         return {"status": "audio_processed", "reply_sent": bool(bot_response.reply)}
 
     # 3. Text message handling with debouncing
@@ -370,6 +408,8 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
         )
         if bot_response.reply:
             await _send_whatsapp_reply(phone, bot_response.reply)
+        else:
+            _record_meta_event("reply_skipped", to_phone=phone, reason="empty_reply_or_duplicate")
 
     if parsed.text:
         await debouncer.add_message(
@@ -443,12 +483,49 @@ async def meta_webhook(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload.")
 
+    statuses = extract_meta_statuses(payload)
+    for st in statuses:
+        _record_meta_event("meta_status", **st)
+        if st.get("status") == "failed" or st.get("errors"):
+            logger.error("Meta webhook status FAILED para %s: %s", st.get("recipient_id"), st.get("errors"))
+        else:
+            logger.info("Meta webhook status=%s para %s (id=%s)", st.get("status"), st.get("recipient_id"), st.get("id"))
+
     parsed_messages = parse_meta_webhook(payload)
     if not parsed_messages:
-        return {"status": "ignored", "reason": "status_or_unsupported_event"}
+        return {"status": "ignored", "reason": "status_or_unsupported_event", "statuses": len(statuses)}
 
     results = []
     for parsed in parsed_messages:
+        _record_meta_event(
+            "inbound_parsed",
+            sender=parsed.sender_phone,
+            text=parsed.text[:80] if parsed.text else None,
+            is_audio=parsed.is_audio,
+            msg_id=parsed.message_id,
+        )
         results.append(await _process_parsed_whatsapp_message(parsed))
 
     return {"status": "ok", "processed": len(results), "results": results}
+
+
+@app.get("/admin/meta-debug")
+def meta_debug(
+    secret: str | None = None,
+    x_webhook_secret: str | None = Header(None),
+):
+    """Return non-secret Meta Cloud API diagnostics and recent webhook/delivery events."""
+    provided_secret = secret or x_webhook_secret
+    valid_secrets = {s for s in (settings.meta_verify_token, settings.webhook_secret) if s}
+    if valid_secrets and provided_secret not in valid_secrets:
+        raise HTTPException(status_code=401, detail="Unauthorized debug secret.")
+
+    return {
+        "whatsapp_provider": type(whatsapp_gateway).__name__,
+        "configured_provider_setting": settings.whatsapp_provider,
+        "meta_phone_number_id_suffix": settings.meta_phone_number_id[-4:] if settings.meta_phone_number_id else None,
+        "meta_token_present": bool(settings.meta_access_token),
+        "meta_token_length": len(settings.meta_access_token.strip()) if settings.meta_access_token else 0,
+        "meta_app_secret_set": bool(settings.meta_app_secret),
+        "recent_events": list(_recent_meta_events),
+    }

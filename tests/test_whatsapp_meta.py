@@ -20,7 +20,7 @@ from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.evolution import EvolutionGateway, MockWhatsAppGateway
 from app.whatsapp.factory import get_whatsapp_gateway
 from app.whatsapp.meta import MetaCloudGateway, _brazilian_9th_digit_variant
-from app.whatsapp.meta_parser import parse_meta_webhook, verify_meta_signature
+from app.whatsapp.meta_parser import extract_meta_statuses, parse_meta_webhook, verify_meta_signature
 
 
 def _sample_meta_text_payload(
@@ -431,3 +431,48 @@ def test_meta_webhook_rejects_invalid_hmac_signature(monkeypatch):
         headers={"X-Hub-Signature-256": "sha256=invalidsig"},
     )
     assert resp.status_code == 401
+
+
+def test_extract_meta_statuses_and_meta_debug_endpoint(monkeypatch):
+    monkeypatch.setattr(settings, "meta_verify_token", "segredo_debug")
+    monkeypatch.setattr(settings, "webhook_secret", "segredo_debug")
+    monkeypatch.setattr(settings, "meta_app_secret", "")
+
+    status_payload = {
+        "object": "whatsapp_business_account",
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "field": "messages",
+                        "value": {
+                            "metadata": {"phone_number_id": "1478067508726815"},
+                            "statuses": [
+                                {
+                                    "id": "wamid.fail.1",
+                                    "status": "failed",
+                                    "recipient_id": "5511972334578",
+                                    "errors": [{"code": 131030, "title": "Recipient phone number not in allowed list"}],
+                                }
+                            ],
+                        },
+                    }
+                ]
+            }
+        ],
+    }
+
+    extracted = extract_meta_statuses(status_payload)
+    assert len(extracted) == 1
+    assert extracted[0]["status"] == "failed"
+    assert extracted[0]["errors"][0]["code"] == 131030
+
+    client = TestClient(main_module.app)
+    resp_unauth = client.get("/admin/meta-debug")
+    assert resp_unauth.status_code == 401
+
+    client.post("/webhook/meta", json=status_payload)
+    resp_debug = client.get("/admin/meta-debug", params={"secret": "segredo_debug"})
+    assert resp_debug.status_code == 200
+    data = resp_debug.json()
+    assert any(ev.get("kind") == "meta_status" and ev.get("status") == "failed" for ev in data["recent_events"])
