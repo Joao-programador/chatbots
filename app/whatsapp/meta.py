@@ -1,0 +1,169 @@
+"""Official Meta WhatsApp Business Cloud API gateway implementation using httpx."""
+
+import asyncio
+import logging
+
+import httpx
+
+from app.whatsapp.base import SendMessageResult, WhatsAppGateway
+from app.whatsapp.evolution import clean_phone_number
+
+logger = logging.getLogger(__name__)
+
+
+def _brazilian_9th_digit_variant(phone_digits: str) -> str | None:
+    """Toggle the 9th mobile digit on Brazilian numbers (55 + DDD) for sandbox fallback."""
+    if not phone_digits.startswith("55"):
+        return None
+    if len(phone_digits) == 12:
+        return f"{phone_digits[:4]}9{phone_digits[4:]}"
+    if len(phone_digits) == 13 and phone_digits[4] == "9":
+        return f"{phone_digits[:4]}{phone_digits[5:]}"
+    return None
+
+
+def _extract_meta_error(response: httpx.Response) -> tuple[int | None, str]:
+    """Extract Graph API error code and message for clear diagnostics."""
+    try:
+        data = response.json()
+        err = data.get("error", {})
+        if isinstance(err, dict):
+            code = err.get("code")
+            subcode = err.get("error_subcode")
+            msg = err.get("message") or response.text
+            return code, f"Meta Graph Error (code={code}, subcode={subcode}): {msg}"
+    except Exception:
+        pass
+    return None, f"HTTP {response.status_code}: {response.text}"
+
+
+class MetaCloudGateway(WhatsAppGateway):
+    """WhatsApp gateway implementation connecting to Official Meta Cloud API (Graph API)."""
+
+    def __init__(
+        self,
+        access_token: str,
+        phone_number_id: str,
+        api_version: str = "v21.0",
+        timeout: float = 10.0,
+        max_retries: int = 2,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        self.access_token = access_token.strip()
+        self.phone_number_id = phone_number_id.strip()
+        self.api_version = api_version.strip("/")
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.transport = transport
+
+    @property
+    def _base_url(self) -> str:
+        return f"https://graph.facebook.com/{self.api_version}"
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.access_token}",
+            "Content-Type": "application/json",
+        }
+
+    def _build_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            timeout=self.timeout,
+            follow_redirects=True,
+            transport=self.transport,
+        )
+
+    async def _post_text(self, client: httpx.AsyncClient, url: str, target_phone: str, text: str) -> httpx.Response:
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": target_phone,
+            "type": "text",
+            "text": {
+                "preview_url": False,
+                "body": text,
+            },
+        }
+        return await client.post(url, json=payload, headers=self._headers())
+
+    async def send_text_message(self, to_phone: str, text: str) -> SendMessageResult:
+        """Send plain text message via Meta Cloud API POST /{version}/{phone_number_id}/messages."""
+        phone_digits = clean_phone_number(to_phone)
+        url = f"{self._base_url}/{self.phone_number_id}/messages"
+        tried_br_fallback = False
+        current_target = phone_digits
+
+        last_error_msg: str = "Erro desconhecido ao enviar mensagem pela Meta Cloud API"
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with self._build_client() as client:
+                    response = await self._post_text(client, url, current_target, text)
+
+                    # Sandbox resilience: handle Brazilian 9th-digit mismatch (error 131030)
+                    if response.status_code == 400 and not tried_br_fallback:
+                        code, _ = _extract_meta_error(response)
+                        if code == 131030:
+                            variant = _brazilian_9th_digit_variant(current_target)
+                            if variant:
+                                logger.info(
+                                    "Meta sandbox erro 131030 para %s; tentando variante BR %s.",
+                                    current_target,
+                                    variant,
+                                )
+                                tried_br_fallback = True
+                                current_target = variant
+                                response = await self._post_text(client, url, current_target, text)
+
+                    if response.is_success:
+                        data = response.json()
+                        messages = data.get("messages", [])
+                        message_id = messages[0].get("id") if messages else None
+                        return SendMessageResult(success=True, message_id=message_id)
+
+                    _, error_detail = _extract_meta_error(response)
+                    last_error_msg = error_detail
+                    logger.warning(
+                        "Falha ao enviar mensagem via Meta Cloud API (tentativa %d/%d): %s",
+                        attempt + 1,
+                        self.max_retries + 1,
+                        error_detail,
+                    )
+
+                    # Do not retry client/auth errors (4xx except 429 rate-limit)
+                    if 400 <= response.status_code < 500 and response.status_code != 429:
+                        return SendMessageResult(success=False, error=error_detail)
+            except Exception as e:
+                last_error_msg = str(e)
+                logger.warning(
+                    "Erro de rede ao enviar mensagem via Meta Cloud API (tentativa %d/%d): %s",
+                    attempt + 1,
+                    self.max_retries + 1,
+                    e,
+                )
+
+            if attempt < self.max_retries:
+                await asyncio.sleep(1.0)
+
+        logger.error("Erro fatal ao enviar mensagem via Meta para %s: %s", phone_digits, last_error_msg)
+        return SendMessageResult(success=False, error=last_error_msg)
+
+    async def fetch_media_bytes(self, media_id: str) -> bytes:
+        """Download binary media via Meta Cloud API (two-step: metadata URL lookup + binary fetch)."""
+        if not media_id:
+            raise ValueError("media_id is required to fetch media from Meta Cloud API.")
+
+        metadata_url = f"{self._base_url}/{media_id}"
+        auth_headers = {"Authorization": f"Bearer {self.access_token}"}
+
+        async with self._build_client() as client:
+            meta_response = await client.get(metadata_url, headers=auth_headers)
+            meta_response.raise_for_status()
+            meta_data = meta_response.json()
+
+            download_url = meta_data.get("url")
+            if not download_url:
+                raise ValueError(f"No download URL returned by Meta for media_id={media_id}")
+
+            media_response = await client.get(download_url, headers=auth_headers)
+            media_response.raise_for_status()
+            return media_response.content

@@ -1,11 +1,13 @@
 """Main FastAPI application entrypoint."""
 
+import hmac
+import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, Header, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 
 logger = logging.getLogger(__name__)
@@ -17,7 +19,8 @@ from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
-from app.whatsapp.parser import parse_evolution_webhook
+from app.whatsapp.meta_parser import parse_meta_webhook, verify_meta_signature
+from app.whatsapp.parser import ParsedWebhookMessage, parse_evolution_webhook
 
 
 @asynccontextmanager
@@ -56,6 +59,7 @@ def health_check() -> dict:
         "active_client": settings.active_client,
         "llm_provider": settings.llm_provider,
         "gemini_model": settings.gemini_model,
+        "whatsapp_provider": type(whatsapp_gateway).__name__,
     }
 
 
@@ -313,29 +317,19 @@ def init_evolution_schema():
 
 
 
-@app.post("/webhook/evolution")
-async def evolution_webhook(
-    request: Request,
-    secret: str | None = None,
-    apikey: str | None = Header(None),
-    x_webhook_secret: str | None = Header(None),
-):
-    """Secure webhook endpoint for receiving WhatsApp messages from Evolution API v2."""
-    # 1. Validate webhook secret (query param, apikey header, or x-webhook-secret)
-    provided_secret = secret or apikey or x_webhook_secret
-    if settings.webhook_secret and provided_secret != settings.webhook_secret:
-        raise HTTPException(status_code=401, detail="Unauthorized webhook secret.")
+async def _send_whatsapp_reply(phone: str, reply: str) -> None:
+    """Send a reply via the active WhatsApp gateway and log delivery issues."""
+    result = await whatsapp_gateway.send_text_message(to_phone=phone, text=reply)
+    if not result.success:
+        logger.error("Falha ao enviar resposta WhatsApp para %s: %s", phone, result.error)
 
-    try:
-        payload = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload.")
 
-    parsed = parse_evolution_webhook(payload)
+async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict:
+    """Shared inbound WhatsApp handler for Evolution API and Meta Cloud API."""
     if not parsed.is_valid or not parsed.sender_phone:
         return {"status": "ignored", "reason": "unsupported_or_invalid_event"}
 
-    # 2. Staff intervention from clinic WhatsApp phone (fromMe = True)
+    # 1. Staff intervention from clinic WhatsApp phone (fromMe = True)
     if parsed.from_me:
         web_orchestrator.process_message(
             user_text=parsed.text or "",
@@ -346,12 +340,13 @@ async def evolution_webhook(
         )
         return {"status": "staff_intervention_recorded", "paused": True}
 
-    # 3. Audio message handling
-    if parsed.is_audio and parsed.message_id:
+    # 2. Audio message handling
+    media_lookup_id = parsed.media_id or parsed.message_id
+    if parsed.is_audio and media_lookup_id:
         try:
-            audio_bytes = await whatsapp_gateway.fetch_media_bytes(parsed.message_id)
+            audio_bytes = await whatsapp_gateway.fetch_media_bytes(media_lookup_id)
         except Exception as e:
-            logger.warning("Falha ao baixar áudio da Evolution API: %s", e)
+            logger.warning("Falha ao baixar áudio do WhatsApp: %s", e)
             audio_bytes = b""
 
         bot_response = web_orchestrator.process_audio_message(
@@ -362,13 +357,10 @@ async def evolution_webhook(
             external_message_id=parsed.message_id,
         )
         if bot_response.reply:
-            await whatsapp_gateway.send_text_message(
-                to_phone=parsed.sender_phone,
-                text=bot_response.reply,
-            )
+            await _send_whatsapp_reply(parsed.sender_phone, bot_response.reply)
         return {"status": "audio_processed", "reply_sent": bool(bot_response.reply)}
 
-    # 4. Text message handling with debouncing
+    # 3. Text message handling with debouncing
     async def flush_debounced(phone: str, text: str, last_id: str | None):
         bot_response = web_orchestrator.process_message(
             user_text=text,
@@ -377,10 +369,7 @@ async def evolution_webhook(
             external_message_id=last_id,
         )
         if bot_response.reply:
-            await whatsapp_gateway.send_text_message(
-                to_phone=phone,
-                text=bot_response.reply,
-            )
+            await _send_whatsapp_reply(phone, bot_response.reply)
 
     if parsed.text:
         await debouncer.add_message(
@@ -391,3 +380,75 @@ async def evolution_webhook(
         )
 
     return {"status": "received", "queued": True}
+
+
+@app.post("/webhook/evolution")
+async def evolution_webhook(
+    request: Request,
+    secret: str | None = None,
+    apikey: str | None = Header(None),
+    x_webhook_secret: str | None = Header(None),
+):
+    """Secure webhook endpoint for receiving WhatsApp messages from Evolution API v2."""
+    provided_secret = secret or apikey or x_webhook_secret
+    if settings.webhook_secret and provided_secret != settings.webhook_secret:
+        raise HTTPException(status_code=401, detail="Unauthorized webhook secret.")
+
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.")
+
+    parsed = parse_evolution_webhook(payload)
+    return await _process_parsed_whatsapp_message(parsed)
+
+
+@app.get("/webhook/meta")
+def meta_webhook_verify(
+    hub_mode: str | None = Query(None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(None, alias="hub.challenge"),
+):
+    """Meta WhatsApp Cloud API webhook verification handshake (hub.challenge)."""
+    expected_token = settings.meta_verify_token or settings.webhook_secret
+    if (
+        hub_mode == "subscribe"
+        and hub_challenge is not None
+        and expected_token
+        and hub_verify_token is not None
+        and hmac.compare_digest(hub_verify_token, expected_token)
+    ):
+        logger.info("Webhook oficial da Meta verificado com sucesso!")
+        return PlainTextResponse(content=hub_challenge, status_code=200)
+
+    logger.warning("Falha na verificação do webhook da Meta (mode=%s).", hub_mode)
+    raise HTTPException(status_code=403, detail="Invalid Meta webhook verification token.")
+
+
+@app.post("/webhook/meta")
+async def meta_webhook(
+    request: Request,
+    x_hub_signature_256: str | None = Header(None, alias="X-Hub-Signature-256"),
+):
+    """Official Meta WhatsApp Business Cloud API webhook endpoint."""
+    raw_body = await request.body()
+
+    if settings.meta_app_secret and not verify_meta_signature(
+        raw_body, x_hub_signature_256, settings.meta_app_secret
+    ):
+        raise HTTPException(status_code=401, detail="Invalid Meta webhook signature.")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.")
+
+    parsed_messages = parse_meta_webhook(payload)
+    if not parsed_messages:
+        return {"status": "ignored", "reason": "status_or_unsupported_event"}
+
+    results = []
+    for parsed in parsed_messages:
+        results.append(await _process_parsed_whatsapp_message(parsed))
+
+    return {"status": "ok", "processed": len(results), "results": results}

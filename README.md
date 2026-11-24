@@ -35,7 +35,7 @@ Diferente de chatbots genéricos de fluxograma ou prompts soltos que "inventam r
 * **Banco de Dados & ORM:** SQLAlchemy 2.0+ (`SQLite` para desenvolvimento local zero-config e `PostgreSQL` via `psycopg` v3 para produção na nuvem).
 * **Inteligência Artificial:** SDK Oficial `google-genai` (Google Gemini com saídas estruturadas JSON e transcrição de áudio).
 * **Interface Web & Simulador em Tempo Real:** Jinja2 + **HTMX** + **Tailwind CSS** (Zero Node.js / Zero NPM).
-* **Integração WhatsApp:** Conector desacoplado (`WhatsAppGateway`) com suporte nativo à **Evolution API v2** (`EvolutionGateway`).
+* **Integração WhatsApp:** Conector desacoplado (`WhatsAppGateway`) com suporte nativo à **API Oficial da Meta (WhatsApp Business Cloud API — `MetaCloudGateway`)** e à **Evolution API v2** (`EvolutionGateway`).
 * **Qualidade & Testes:** `pytest` (89 testes automatizados, incluindo uma **Suíte de Avaliação de 22 Cenários Clínicos**) e `ruff`.
 
 ```text
@@ -66,6 +66,9 @@ Chatbots/
 │   │   ├── base.py             # Contrato abstrato WhatsAppGateway
 │   │   ├── debouncer.py        # Agrupador assíncrono de mensagens picadas
 │   │   ├── evolution.py        # Cliente HTTP para Evolution API v2 (texto e mídia Base64)
+│   │   ├── factory.py          # Seletor automático do provedor (Meta / Evolution / Mock)
+│   │   ├── meta.py             # Cliente HTTP para API Oficial da Meta (Graph API v21.0)
+│   │   ├── meta_parser.py      # Parser e verificador HMAC para webhooks da Meta Cloud API
 │   │   └── parser.py           # Parser seguro de eventos messages.upsert da Evolution API
 │   ├── config.py               # Variáveis de ambiente tipadas via pydantic-settings
 │   └── main.py                 # Servidor FastAPI, rotas Web, Webhook, Healthcheck e Métricas
@@ -113,6 +116,8 @@ Acesse no navegador: **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 | `GET` | `/health` | Healthcheck da aplicação, banco de dados e clínica carregada (`200 OK`). |
 | `GET` | `/metrics` | KPIs consolidados da agência em JSON (total de conversas, leads completos, taxa de conversão `%`, motivos de transbordo e serviços mais procurados). |
 | `GET` | `/leads/export.csv` | Download imediato da planilha de Leads Qualificados compatível com Microsoft Excel (`UTF-8-SIG`). |
+| `GET` | `/webhook/meta` | Handshake de verificação da API Oficial da Meta (`hub.challenge`). |
+| `POST` | `/webhook/meta` | Endpoint receptor oficial de mensagens e áudios da Meta WhatsApp Cloud API. |
 | `POST` | `/webhook/evolution` | Endpoint receptor de eventos `MESSAGES_UPSERT` da Evolution API v2 protegido por `WEBHOOK_SECRET`. |
 | `POST` | `/admin/lgpd-cleanup` | Rotina de conformidade LGPD que expurga registros mais antigos que `LGPD_RETENTION_DAYS`. |
 

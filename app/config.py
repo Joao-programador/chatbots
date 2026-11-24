@@ -34,11 +34,25 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "sqlite:///./clinic_bot.db"
 
+    # WhatsApp Provider Selection ("auto", "meta", "evolution", "mock")
+    whatsapp_provider: Literal["auto", "meta", "evolution", "mock"] = "auto"
+
     # Evolution API (WhatsApp Gateway - Phase 6)
     evolution_api_url: str = "http://localhost:8080"
     evolution_api_key: str = ""
     evolution_instance_name: str = "clinica_instancia"
     webhook_secret: str = "segredo_para_validar_webhook"
+
+    # Official Meta WhatsApp Business Cloud API
+    meta_access_token: str = Field(default="", description="Meta Graph API Access Token")
+    meta_phone_number_id: str = Field(default="", description="Meta WhatsApp Phone Number ID")
+    meta_waba_id: str = Field(default="", description="Meta WhatsApp Business Account ID")
+    meta_verify_token: str = Field(
+        default="",
+        description="Token used by Meta GET /webhook/meta challenge verification (falls back to webhook_secret)",
+    )
+    meta_app_secret: str = Field(default="", description="Optional Meta App Secret for X-Hub-Signature-256")
+    meta_api_version: str = "v21.0"
 
     # Active Client (name of the YAML file in clients/ without extension)
     active_client: str = "clinica_exemplo"

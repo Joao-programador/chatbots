@@ -22,6 +22,7 @@ class ParsedWebhookMessage:
     text: str | None = None
     is_audio: bool = False
     audio_mimetype: str | None = None
+    media_id: str | None = None
 
 
 def parse_evolution_webhook(payload: dict) -> ParsedWebhookMessage:
