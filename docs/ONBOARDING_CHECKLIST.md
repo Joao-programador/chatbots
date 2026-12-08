@@ -10,7 +10,7 @@ Este documento é o seu **Procedimento Operacional Padrão (SOP)** para implanta
 | :--- | :--- | :--- |
 | **Etapa 1** | Coleta de Dados com o Cliente (Briefing da Clínica) | 15 min |
 | **Etapa 2** | Criação e Validação do Arquivo YAML (`clients/<clinica>.yaml`) | 15 min |
-| **Etapa 3** | Conexão do WhatsApp e Webhook (Evolution API + Render) | 15 min |
+| **Etapa 3** | Conexão Oficial do WhatsApp e Webhook (Meta Cloud API + Render) | 15 min |
 | **Etapa 4** | Bateria dos 4 Testes de Ouro (Homologação) | 10 min |
 | **Etapa 5** | Treinamento Express da Recepcionista (Entrega Final) | 5 min |
 
@@ -46,35 +46,29 @@ Toda a inteligência da clínica fica isolada em um único arquivo na pasta `cli
   ```powershell
   Copy-Item clients/clinica_exemplo.yaml clients/clinica_nova.yaml
   ```
-- [ ] **2.2.** Preencha os dados da clínica seguindo as **Regras de Ouro de Preços**:
-  * **Quando a clínica divulga o valor exato:**
+- [ ] **2.2.** Preencha os dados da clínica seguindo as **Regras de Ouro de Preços** (`ServiceItem` em `app/bot/clinic_config.py`):
+  * **Quando a clínica divulga o valor exato (número decimal sem `R$`):**
     ```yaml
     - name: "Limpeza Dental (Profilaxia)"
-      category: "Odontologia Preventiva"
-      description: "Remoção de placa e tártaro com ultrassom e jato de bicarbonato."
-      duration_minutes: 45
-      price: "R$ 180,00"
-      price_note: "Valor fixo da sessão."
+      description: "Remoção de placa bacteriana, tártaro e polimento dental."
+      price: 180.00
     ```
   * **Quando o valor depende de avaliação (Conselho Federal de Odontologia / Medicina):**
     ```yaml
-    - name: "Implante Dentário"
-      category: "Implantodontia"
-      description: "Reabilitação com pino de titânio de alta biocompatibilidade."
-      duration_minutes: 60
-      price: null
-      price_note: "O valor exato requer avaliação clínica e de exames com o especialista."
+    - name: "Aplicação de Botox"
+      description: "Harmonização facial para suavizar linhas de expressão."
+      price: null # Preço sob avaliação personalizada
     ```
     > ⚠️ **Importante:** Sempre que `price` for `null`, nossa trava matemática (`enforce_price_guardrail`) garante que a IA **jamais invente ou estime valores em R$**, convidando o paciente para agendar uma avaliação.
 
 - [ ] **2.3.** Teste localmente se o arquivo YAML não possui erros de digitação:
   ```powershell
-  .\venv\Scripts\python -c "from app.bot.clinic_config import load_clinic_config; cfg = load_clinic_config('clients/clinica_nova.yaml'); print('YAML OK:', cfg.clinic.name)"
+  .\venv\Scripts\python -c "from pathlib import Path; from app.bot.clinic_config import load_clinic_config; cfg = load_clinic_config(Path('clients/clinica_nova.yaml')); print('YAML OK:', cfg.clinic.name)"
   ```
 
 ---
 
-## Etapa 3: Deploy e Conexão com o WhatsApp (Render + Evolution API v2)
+## Etapa 3: Deploy e Conexão Oficial com o WhatsApp (Render + Meta Cloud API)
 
 - [ ] **3.1. Subir o arquivo YAML para o GitHub:**
   ```powershell
@@ -85,27 +79,31 @@ Toda a inteligência da clínica fica isolada em um único arquivo na pasta `cli
 - [ ] **3.2. Configurar as Variáveis de Ambiente no Painel do Render (`Environment`):**
   | Variável | Valor Recomendado |
   | :--- | :--- |
-  | `CLINIC_CONFIG_PATH` | `clients/clinica_nova.yaml` |
+  | `ACTIVE_CLIENT` | `clinica_nova` *(nome do arquivo em `clients/` sem `.yaml`)* |
   | `LLM_PROVIDER` | `gemini` |
-  | `GEMINI_API_KEY` | `AIzaSy...` *(sua chave do Google AI Studio)* |
-  | `GEMINI_MODEL` | `gemini-2.5-flash` |
-  | `WEBHOOK_SECRET` | Uma senha forte (ex: `segredo_clinica_2026_x9a`) |
-  | `EVOLUTION_API_URL` | URL do seu servidor Evolution API (ex: `https://evo.suaagencia.com.br`) |
-  | `EVOLUTION_API_KEY` | Global API Key ou Token da Instância da Evolution API |
-  | `EVOLUTION_INSTANCE_NAME` | Nome da instância criada (ex: `clinica_nova`) |
+  | `GEMINI_API_KEY` | Sua chave do Google AI Studio |
+  | `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+  | `WHATSAPP_PROVIDER` | `meta` |
+  | `META_ACCESS_TOKEN` | Token Permanente de Usuário do Sistema (Meta Business Suite, nunca usar o token temporário de 1h!) |
+  | `META_PHONE_NUMBER_ID` | ID do número brasileiro (`+55`) cadastrado na Meta *(nunca usar o `+1 555` americano em produção no Brasil para evitar erro `130497`)* |
+  | `META_VERIFY_TOKEN` | Senha forte para o desafio do webhook (ex: `segredo_clinica_2026`) |
+  | `WEBHOOK_SECRET` | Mesmo segredo (ou chave dedicada para `/admin/meta-debug` e `/webhook/evolution`) |
 
-- [ ] **3.3. Configurar o Webhook na Evolution API v2:**
-  No painel da Evolution API (ou via requisição de configuração da instância):
-  * **Webhook URL:**
+- [ ] **3.3. Cadastrar o Número Brasileiro e Permissões na Meta:**
+  1. No **Gerenciador do WhatsApp / Meta Business Suite**, cadastre um número `+55` livre (sem WhatsApp ativo no aparelho) e valide por SMS/chamada até o status ficar **`CONNECTED`**.
+  2. Em **Configurações do Negócio ➔ Usuários do sistema**, atribua o app e a Conta do WhatsApp (WABA) ao Usuário do Sistema com **Controle total** e gere o **Token Permanente (`Nunca`)** com `whatsapp_business_messaging` e `whatsapp_business_management`.
+
+- [ ] **3.4. Configurar e Assinar o Webhook na Meta (`WhatsApp ➔ Configuração`):**
+  * **URL de callback:**
     ```text
-    https://<seu-servico>.onrender.com/webhook/evolution?secret=<SEU_WEBHOOK_SECRET>
+    https://<seu-servico>.onrender.com/webhook/meta
     ```
-  * **Webhook Enabled:** `true`
-  * **Webhook By Events:** `false`
-  * **Eventos Marcardos:** Marque **`MESSAGES_UPSERT`** (mensagens recebidas e enviadas).
+  * **Verificar token:** o mesmo valor de `META_VERIFY_TOKEN`.
+  * Clique em **Verificar e salvar** e ative a assinatura do campo **`messages`**.
+  * Confirme também que o app está inscrito na WABA (`POST /v21.0/{WABA_ID}/subscribed_apps` ➔ `{"success": true}`).
+  * Valide em `https://<seu-servico>.onrender.com/health` que `"whatsapp_provider"` retorna `"MetaCloudGateway"`.
 
-- [ ] **3.4. Conectar o QR Code do WhatsApp da Clínica:**
-  * Gere o QR Code na Evolution API e peça para a recepcionista ler em **WhatsApp > Aparelhos Conectados > Conectar um aparelho**.
+*(Alternativa legada: caso utilize Evolution API v2, configure `WHATSAPP_PROVIDER=evolution`, `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME` e aponte para `/webhook/evolution?secret=<WEBHOOK_SECRET>`.)*
 
 ---
 
