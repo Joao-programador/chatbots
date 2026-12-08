@@ -1,0 +1,61 @@
+{% if mode == "staff_from_me" %}
+<div class="flex justify-start mb-2">
+  <div class="bg-sky-950 border border-sky-800 text-slate-100 text-xs rounded-xl px-4 py-3 max-w-[85%]">
+    <div class="text-[11px] font-semibold text-sky-200 uppercase tracking-wider mb-1">
+      Recepcionista da Clínica (fromMe)
+    </div>
+    <p class="leading-relaxed whitespace-pre-line break-words">{{ cleaned }}</p>
+  </div>
+</div>
+<div class="my-3 text-center">
+  <span class="inline-block text-xs bg-amber-950 text-amber-200 border border-amber-800 px-3.5 py-1.5 rounded-lg">
+    <strong>Robô Pausado:</strong> A recepcionista assumiu a conversa. Para reativar o bot, envie <code>#reativar</code>.
+  </span>
+</div>
+{% elif mode == "reactivated" %}
+<div class="flex justify-end mb-2">
+  <div class="bg-slate-800 text-white text-xs rounded-xl px-3.5 py-2 max-w-[80%] font-mono border border-slate-700">
+    <p>{{ cleaned }}</p>
+  </div>
+</div>
+<div class="my-3 text-center">
+  <span class="inline-block text-xs bg-emerald-950 text-emerald-200 border border-emerald-800 px-3.5 py-1.5 rounded-lg">
+    <strong>Robô Reativado com Sucesso!</strong> O assistente virtual voltou a responder automaticamente.
+  </span>
+</div>
+{% else %}
+<div class="flex justify-end mb-3">
+  <div class="bg-emerald-700 text-white text-xs rounded-xl px-4 py-2.5 max-w-[80%]">
+    <p class="whitespace-pre-line break-words">{{ cleaned }}</p>
+  </div>
+</div>
+
+{% if response.handoff %}
+<div class="my-2.5 text-center">
+  <span class="inline-block text-xs bg-rose-950 text-rose-200 border border-rose-800 px-3.5 py-1.5 rounded-lg">
+    <strong>Transbordo Acionado:</strong> {{ response.handoff_reason }} | Robô pausado para atendimento humano.
+  </span>
+</div>
+{% endif %}
+
+<div class="flex flex-col items-start mb-4">
+  <div class="bg-slate-800 text-slate-100 text-xs rounded-xl px-4 py-3 max-w-[85%] border border-slate-700 leading-relaxed whitespace-pre-line break-words">
+    {{ response.reply }}
+  </div>
+
+  <div class="mt-1.5 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-300 flex flex-wrap gap-2 items-center">
+    <span>Intenção: <strong class="text-sky-200">{{ response.intent }}</strong></span>
+    <span aria-hidden="true">|</span>
+    <span>
+      Transbordo:
+      {% if response.handoff %}
+      <strong class="text-rose-200">SIM ({{ response.handoff_reason }})</strong>
+      {% else %}
+      <strong class="text-emerald-300">NÃO</strong>
+      {% endif %}
+    </span>
+    <span aria-hidden="true">|</span>
+    <span>Lead: <strong class="text-slate-100">{{ response.lead_fields.name or "Pendente" }}</strong> ({{ response.lead_fields.desired_service or "A definir" }})</span>
+  </div>
+</div>
+{% endif %}

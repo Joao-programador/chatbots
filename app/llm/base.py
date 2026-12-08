@@ -7,6 +7,23 @@ from typing import Literal
 from pydantic import BaseModel
 
 
+class LLMProviderError(RuntimeError):
+    """Structured error raised when an LLM provider fails after retries/fallback."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        category: str = "provider_error",
+        retryable: bool = False,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.category = category
+        self.retryable = retryable
+
+
 class LLMMessage(BaseModel):
     """Represents a single message in a conversation turn."""
 

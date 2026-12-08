@@ -29,6 +29,21 @@ class Settings(BaseSettings):
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: str = Field(default="", description="Google AI Studio API key")
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_models: str = Field(
+        default="gemini-4-hydrogen,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+        description="Comma-separated ordered fallback Gemini model IDs",
+    )
+    gemini_max_retries: int = Field(
+        default=1,
+        ge=0,
+        le=5,
+        description="Max retries per model for transient errors before trying fallback",
+    )
+    gemini_timeout_seconds: float = Field(
+        default=20.0,
+        gt=0.0,
+        description="HTTP timeout in seconds per Gemini API request",
+    )
     anthropic_api_key: str = Field(default="", description="Anthropic API key")
 
     # Database
@@ -61,6 +76,11 @@ class Settings(BaseSettings):
     def client_yaml_path(self) -> Path:
         """Returns the absolute path to the active client YAML file."""
         return BASE_DIR / "clients" / f"{self.active_client}.yaml"
+
+    @property
+    def gemini_fallback_list(self) -> list[str]:
+        """Return ordered list of fallback Gemini models configured via env."""
+        return [item.strip() for item in self.gemini_fallback_models.split(",") if item.strip()]
 
 
 settings = Settings()

@@ -1,0 +1,59 @@
+{% if error_message %}
+<div class="p-4 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">
+  {{ error_message }}
+</div>
+{% elif clinic_cfg %}
+<div class="space-y-4">
+  <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+      <h3 class="text-sm font-semibold text-white">{{ clinic_cfg.clinic.name }}</h3>
+      <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">clients/{{ clinic_slug }}.yaml</span>
+    </div>
+    <p class="text-slate-300"><strong class="text-slate-100">Endereço:</strong> {{ clinic_cfg.clinic.address }}</p>
+    <p class="text-slate-300"><strong class="text-slate-100">Telefone público:</strong> {{ clinic_cfg.clinic.phone }} | <strong class="text-slate-100">Notificação recepção:</strong> {{ clinic_cfg.clinic.notification_phone }}</p>
+    <p class="text-slate-300"><strong class="text-slate-100">Horários:</strong> {{ clinic_cfg.clinic.business_hours }}</p>
+    <p class="text-slate-300"><strong class="text-slate-100">Tom de voz:</strong> {{ clinic_cfg.clinic.tone_of_voice }}</p>
+    <p class="text-slate-300"><strong class="text-slate-100">Cancelamento:</strong> {{ clinic_cfg.clinic.cancellation_policy }}</p>
+    <p class="text-slate-300"><strong class="text-slate-100">Pagamentos:</strong> {{ clinic_cfg.clinic.payment_methods | join(", ") }}</p>
+  </div>
+
+  <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+    <h4 class="text-xs font-semibold text-slate-200 uppercase tracking-wide mb-2">Serviços e Regras de Preço (YAML)</h4>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="border-b border-slate-800 text-slate-300">
+            <th class="py-2 pr-3">Procedimento</th>
+            <th class="py-2 pr-3">Descrição</th>
+            <th class="py-2 text-right">Valor</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/70">
+          {% for svc in clinic_cfg.services %}
+          <tr>
+            <td class="py-2 pr-3 font-medium text-white">{{ svc.name }}</td>
+            <td class="py-2 pr-3 text-slate-300">{{ svc.description }}</td>
+            <td class="py-2 text-right whitespace-nowrap">
+              {% if svc.price is not none %}
+              <span class="text-emerald-300 font-semibold">R$ {{ "%.2f"|format(svc.price)|replace(".", ",") }}</span>
+              {% else %}
+              <span class="text-amber-200">Sob avaliação</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs">
+    <h4 class="text-xs font-semibold text-slate-200 uppercase tracking-wide mb-2">Tópicos Proibidos (Guardrails)</h4>
+    <ul class="list-disc list-inside space-y-1 text-slate-300">
+      {% for topic in clinic_cfg.prohibited_topics %}
+      <li>{{ topic }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}

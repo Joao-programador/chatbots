@@ -1,0 +1,46 @@
+{% if leads %}
+<div class="overflow-x-auto">
+  <table class="w-full text-left border-collapse">
+    <thead>
+      <tr class="border-b border-slate-800 text-xs text-slate-300 font-semibold">
+        <th class="py-2.5 px-3">Paciente</th>
+        <th class="py-2.5 px-3">Telefone</th>
+        <th class="py-2.5 px-3">Serviço</th>
+        <th class="py-2.5 px-3">Clínica</th>
+        <th class="py-2.5 px-3 text-center">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for lead in leads %}
+      <tr class="border-b border-slate-800/60 hover:bg-slate-800/40 text-xs">
+        <td class="py-2.5 px-3 font-medium text-white">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span>{{ lead.name or "Pendente" }}</span>
+            {% if lead.conversation and (lead.conversation.session_id == "web_user" or lead.conversation.session_id.startswith("web_") or lead.conversation.session_id.startswith("test_")) %}
+            <span class="px-1.5 py-0.5 text-[11px] rounded bg-amber-950 text-amber-200 border border-amber-800">Sandbox</span>
+            {% endif %}
+          </div>
+        </td>
+        <td class="py-2.5 px-3 text-slate-300 font-mono">{{ lead.phone or "-" }}</td>
+        <td class="py-2.5 px-3 text-slate-200">{{ lead.desired_service or "-" }}</td>
+        <td class="py-2.5 px-3 text-slate-300">{{ lead.clinic_name }}</td>
+        <td class="py-2.5 px-3 text-center">
+          {% if lead.is_complete %}
+          <span class="inline-block px-2 py-0.5 text-xs bg-emerald-950 text-emerald-300 rounded font-semibold border border-emerald-800">Completo</span>
+          {% else %}
+          <span class="inline-block px-2 py-0.5 text-xs bg-amber-950 text-amber-200 rounded font-semibold border border-amber-800">Em qualificação</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="text-center py-8 px-4 space-y-2">
+  <p class="text-sm font-medium text-slate-200">Nenhum lead encontrado para os filtros aplicados.</p>
+  <p class="text-xs text-slate-400">
+    Os contatos qualificados pelo WhatsApp aparecem aqui automaticamente. Para visualizar leads gerados no simulador, marque "Incluir sessões Sandbox".
+  </p>
+</div>
+{% endif %}

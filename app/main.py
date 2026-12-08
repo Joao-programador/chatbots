@@ -12,11 +12,13 @@ from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Respon
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 
+from app.bot.clinic_config import list_available_clinics, load_clinic_by_slug
 from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
-from app.db.database import SessionLocal, init_db
+from app.db.database import SessionLocal, engine, init_db
 from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
+from app.services.lead_service import mask_phone
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
 from app.whatsapp.meta_parser import extract_meta_statuses, parse_meta_webhook, verify_meta_signature
@@ -64,8 +66,91 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 # Global orchestrator and WhatsApp components
 web_orchestrator = ConversationOrchestrator()
+_clinic_orchestrators: dict[str, ConversationOrchestrator] = {
+    settings.active_client: web_orchestrator,
+}
 whatsapp_gateway = get_whatsapp_gateway()
 debouncer = MessageDebouncer(delay_seconds=2.0)
+
+HANDOFF_REASON_LABELS: dict[str, str] = {
+    "health_urgency": "Urgência ou dor relatada",
+    "complaint": "Reclamação ou insatisfação",
+    "human_requested": "Solicitação de atendente humano",
+    "price_negotiation": "Negociação de valor ou desconto",
+    "human_intervention_from_me": "Intervenção manual da recepção (fromMe)",
+    "not_understood_twice": "2 turnos consecutivos sem compreensão",
+    "llm_unavailable": "Indisponibilidade momentânea da IA",
+    "llm_json_error": "Erro estrutural na resposta da IA",
+    "already_handed_off": "Conversa já aguardando atendimento humano",
+}
+
+
+def _get_orchestrator_for_slug(clinic_slug: str | None) -> ConversationOrchestrator:
+    """Return cached ConversationOrchestrator for the requested YAML clinic slug."""
+    slug = (clinic_slug or settings.active_client).strip() or settings.active_client
+    if slug == settings.active_client:
+        return web_orchestrator
+    if slug not in _clinic_orchestrators:
+        cfg = load_clinic_by_slug(slug)
+        _clinic_orchestrators[slug] = ConversationOrchestrator(
+            clinic_config=cfg,
+            llm_provider=web_orchestrator.llm_provider,
+            session_factory=web_orchestrator.session_factory,
+            lead_service=web_orchestrator.lead_service,
+            rate_limiter=web_orchestrator.rate_limiter,
+        )
+    return _clinic_orchestrators[slug]
+
+
+def _resolve_clinic_filter(clinic: str | None, available_clinics: list[dict]) -> str | None:
+    """Accept either clinic display name or YAML slug and normalize to clinic_name."""
+    cleaned = (clinic or "").strip()
+    if not cleaned:
+        return None
+    for item in available_clinics:
+        if cleaned == item["slug"]:
+            return item["name"]
+    return cleaned
+
+
+def _build_runtime_health() -> dict:
+    """Build non-secret infrastructure and Meta event summary for dashboard display."""
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        db_label = "PostgreSQL (Nuvem)"
+    elif dialect == "sqlite":
+        db_label = "SQLite (Local)"
+    else:
+        db_label = dialect.title()
+
+    events = list(_recent_meta_events)
+    failed_count = sum(
+        1
+        for ev in events
+        if (ev.get("kind") == "outbound_result" and ev.get("success") is False)
+        or (ev.get("kind") == "meta_status" and (ev.get("status") == "failed" or ev.get("errors")))
+    )
+    latest_event = None
+    if events:
+        raw_latest = events[0]
+        latest_event = {
+            "kind": raw_latest.get("kind"),
+            "ts": raw_latest.get("ts"),
+            "error": raw_latest.get("error") or (str(raw_latest.get("errors")) if raw_latest.get("errors") else None),
+            "target": mask_phone(raw_latest.get("to_phone") or raw_latest.get("sender")),
+        }
+
+    fallbacks = [m for m in settings.gemini_fallback_list if m != settings.gemini_model]
+    return {
+        "environment": settings.environment,
+        "database_label": db_label,
+        "whatsapp_provider": type(whatsapp_gateway).__name__,
+        "gemini_model": settings.gemini_model,
+        "gemini_fallbacks": fallbacks,
+        "meta_events_count": len(events),
+        "meta_failed_count": failed_count,
+        "latest_meta_event": latest_event,
+    }
 
 
 @app.get("/health", response_class=JSONResponse)
@@ -79,17 +164,29 @@ def health_check() -> dict:
         "active_client": settings.active_client,
         "llm_provider": settings.llm_provider,
         "gemini_model": settings.gemini_model,
+        "gemini_fallback_models": [m for m in settings.gemini_fallback_list if m != settings.gemini_model],
         "whatsapp_provider": type(whatsapp_gateway).__name__,
     }
 
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    """Home dashboard rendered with Python + Jinja2 + HTMX + Tailwind CSS."""
+    """Operational dashboard rendered with Python + Jinja2 + HTMX + Tailwind CSS."""
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
-        leads = repo.list_leads()
+        available_clinics = list_available_clinics()
+        clinic_names = sorted(
+            {c["name"] for c in available_clinics} | set(repo.list_clinic_names())
+        )
+        metrics = repo.get_agency_metrics(exclude_sandbox=True)
+        conversations = repo.list_conversations(exclude_sandbox=True, limit=50)
+        initial_detail = (
+            repo.get_conversation_detail(conversations[0]["id"]) if conversations else None
+        )
+        leads = repo.list_leads(exclude_sandbox=True)
+        runtime = _build_runtime_health()
+
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -99,11 +196,173 @@ def home(request: Request):
                 "active_client": settings.active_client,
                 "llm_provider": settings.llm_provider,
                 "gemini_model": settings.gemini_model,
+                "available_clinics": available_clinics,
+                "clinic_names": clinic_names,
+                "clinic_cfg": web_orchestrator.clinic_config,
+                "clinic_slug": settings.active_client,
+                "metrics": metrics,
+                "runtime": runtime,
+                "conversations": conversations,
+                "selected_id": conversations[0]["id"] if conversations else None,
+                "detail": initial_detail,
                 "leads": leads,
+                "include_sandbox": False,
+                "status_filter": "all",
+                "handoff_labels": HANDOFF_REASON_LABELS,
             },
         )
     finally:
         db.close()
+
+
+@app.get("/dashboard/overview", response_class=HTMLResponse)
+def dashboard_overview_partial(
+    request: Request,
+    clinic: str | None = None,
+    include_sandbox: bool = False,
+):
+    """Return HTMX partial with real runtime health and filtered operational metrics."""
+    available_clinics = list_available_clinics()
+    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        metrics = repo.get_agency_metrics(
+            clinic_name=clinic_name,
+            exclude_sandbox=not include_sandbox,
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/overview.html",
+            context={
+                "metrics": metrics,
+                "runtime": _build_runtime_health(),
+                "include_sandbox": include_sandbox,
+                "handoff_labels": HANDOFF_REASON_LABELS,
+            },
+        )
+    finally:
+        db.close()
+
+
+@app.get("/dashboard/conversations", response_class=HTMLResponse)
+def dashboard_conversations_partial(
+    request: Request,
+    clinic: str | None = None,
+    status: str = "all",
+    include_sandbox: bool = False,
+    selected_id: int | None = None,
+):
+    """Return HTMX partial listing conversations with handoff prioritization."""
+    available_clinics = list_available_clinics()
+    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        conversations = repo.list_conversations(
+            clinic_name=clinic_name,
+            status=status,
+            exclude_sandbox=not include_sandbox,
+            limit=50,
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/conversations_list.html",
+            context={
+                "conversations": conversations,
+                "selected_id": selected_id,
+                "status_filter": status,
+                "include_sandbox": include_sandbox,
+                "handoff_labels": HANDOFF_REASON_LABELS,
+            },
+        )
+    finally:
+        db.close()
+
+
+@app.get("/dashboard/conversations/{conversation_id}", response_class=HTMLResponse)
+def dashboard_conversation_detail_partial(request: Request, conversation_id: int):
+    """Return HTMX partial showing full message history and lead summary for a conversation."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        detail = repo.get_conversation_detail(conversation_id)
+        status_code = 200 if detail else 404
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/conversation_detail.html",
+            context={
+                "detail": detail,
+                "reactivated": False,
+                "handoff_labels": HANDOFF_REASON_LABELS,
+            },
+            status_code=status_code,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/conversations/{conversation_id}/reactivate", response_class=HTMLResponse)
+def dashboard_reactivate_conversation(request: Request, conversation_id: int):
+    """Reactivate a paused/handed-off conversation back to bot control with 1 click."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        conv = repo.reactivate_conversation(conversation_id)
+        if not conv:
+            return templates.TemplateResponse(
+                request=request,
+                name="partials/conversation_detail.html",
+                context={
+                    "detail": None,
+                    "reactivated": False,
+                    "handoff_labels": HANDOFF_REASON_LABELS,
+                },
+                status_code=404,
+            )
+
+        for orch in _clinic_orchestrators.values():
+            orch.consecutive_unrecognized[conv.session_id] = 0
+
+        detail = repo.get_conversation_detail(conversation_id)
+        response = templates.TemplateResponse(
+            request=request,
+            name="partials/conversation_detail.html",
+            context={
+                "detail": detail,
+                "reactivated": True,
+                "handoff_labels": HANDOFF_REASON_LABELS,
+            },
+        )
+        response.headers["HX-Trigger"] = "refreshDashboard"
+        return response
+    finally:
+        db.close()
+
+
+@app.get("/dashboard/clinic-info", response_class=HTMLResponse)
+def dashboard_clinic_info_partial(
+    request: Request,
+    clinic_slug: str = settings.active_client,
+):
+    """Return HTMX partial displaying read-only YAML clinic configuration."""
+    try:
+        clinic_cfg = load_clinic_by_slug(clinic_slug)
+        error_message = None
+    except (ValueError, FileNotFoundError) as err:
+        clinic_cfg = None
+        error_message = str(err)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/clinic_inspector.html",
+        context={
+            "clinic_cfg": clinic_cfg,
+            "clinic_slug": clinic_slug,
+            "error_message": error_message,
+        },
+        status_code=200 if clinic_cfg else 404,
+    )
 
 
 @app.post("/chat", response_class=HTMLResponse)
@@ -112,190 +371,104 @@ def chat_message(
     message: str = Form(...),
     session_id: str = Form("web_user"),
     from_me: bool = Form(default=False),
+    clinic_slug: str = Form(default=settings.active_client),
 ):
-    """Process a chat message via HTMX with fromMe staff support and return rendered bubbles."""
+    """Process a simulator chat message via HTMX with staff fromMe and multi-clinic support."""
     cleaned = message.strip()
     if not cleaned:
         return HTMLResponse("")
 
-    response = web_orchestrator.process_message(
+    try:
+        orchestrator = _get_orchestrator_for_slug(clinic_slug)
+    except (ValueError, FileNotFoundError) as err:
+        raise HTTPException(status_code=404, detail=str(err))
+
+    response = orchestrator.process_message(
         user_text=cleaned,
         session_id=session_id,
         user_phone="5511999998888",
         from_me=from_me,
     )
 
-    lead = response.lead_fields
-    handoff_badge = (
-        f'<span class="text-rose-400 font-bold">SIM ({response.handoff_reason})</span>'
-        if response.handoff
-        else '<span class="text-emerald-400 font-semibold">NÃO</span>'
-    )
-
-    # 1. Staff intervention from clinic WhatsApp (fromMe = True)
     if from_me and response.handoff_reason == "human_intervention_from_me":
-        return HTMLResponse(
-            f"""
-            <!-- Mensagem enviada pela Recepcionista (fromMe) -->
-            <div class="flex justify-start mb-2">
-                <div class="bg-indigo-950/90 border border-indigo-700/70 text-indigo-100 text-xs rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] shadow-lg">
-                    <div class="flex items-center gap-1.5 text-[10px] font-semibold text-indigo-400 uppercase tracking-wider mb-1">
-                        <span>👩‍⚕️ Recepcionista da Clínica (fromMe)</span>
-                    </div>
-                    <p class="leading-relaxed">{cleaned}</p>
-                </div>
-            </div>
+        mode = "staff_from_me"
+    elif cleaned.lower() in {"#reativar", "/reativar", "!reativar", "#bot", "reativar bot"}:
+        mode = "reactivated"
+    else:
+        mode = "patient_turn"
 
-            <!-- Banner de Pausa Automática -->
-            <div class="my-3 text-center">
-                <span class="inline-flex items-center gap-1.5 text-[11px] bg-amber-950/80 text-amber-300 border border-amber-800/70 px-3.5 py-1.5 rounded-full shadow">
-                    <span>⏸️ <strong>Robô Pausado:</strong> A recepcionista assumiu a conversa. Para reativar o bot, envie <code>#reativar</code>.</span>
-                </span>
-            </div>
-            """
-        )
-
-    # 2. Staff reactivation command confirmation
-    if cleaned.lower() in {"#reativar", "/reativar", "!reativar", "#bot", "reativar bot"}:
-        return HTMLResponse(
-            f"""
-            <!-- Comando de Reativação -->
-            <div class="flex justify-end mb-2">
-                <div class="bg-slate-700/80 text-white text-xs rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[80%] font-mono">
-                    <p>{cleaned}</p>
-                </div>
-            </div>
-
-            <!-- Alerta de Reativação Concluída -->
-            <div class="my-3 text-center">
-                <span class="inline-flex items-center gap-1.5 text-[11px] bg-emerald-950/90 text-emerald-300 border border-emerald-800/80 px-3.5 py-1.5 rounded-full shadow">
-                    <span>▶️ <strong>Robô Reativado com Sucesso!</strong> O assistente virtual voltou a responder automaticamente.</span>
-                </span>
-            </div>
-            """
-        )
-
-    # 3. Patient message and Bot response
-    handoff_alert = ""
-    if response.handoff:
-        handoff_alert = f"""
-        <div class="my-2.5 text-center">
-            <span class="inline-flex items-center gap-1.5 text-[11px] bg-rose-950/80 text-rose-300 border border-rose-800/70 px-3.5 py-1.5 rounded-full shadow">
-                <span>🚨 <strong>Transbordo Acionado:</strong> {response.handoff_reason} — Robô pausado para atendimento humano.</span>
-            </span>
-        </div>
-        """
-
-    return HTMLResponse(
-        f"""
-        <!-- Mensagem do Paciente -->
-        <div class="flex justify-end mb-3">
-            <div class="bg-emerald-600/90 text-white text-xs rounded-2xl rounded-tr-sm px-4 py-2.5 max-w-[80%] shadow">
-                <p>{cleaned}</p>
-            </div>
-        </div>
-
-        <!-- Banner de Transbordo (se acionado) -->
-        {handoff_alert}
-
-        <!-- Resposta do Bot -->
-        <div class="flex flex-col items-start mb-4">
-            <div class="bg-slate-800 text-slate-100 text-xs rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] shadow border border-slate-700/60 leading-relaxed whitespace-pre-line">
-                {response.reply}
-            </div>
-            
-            <!-- Diagnóstico / Metadados HTMX -->
-            <div class="mt-1.5 px-3 py-1 bg-slate-950/70 border border-slate-800/80 rounded-lg text-[10px] text-slate-400 flex flex-wrap gap-2 items-center">
-                <span>🎯 Intenção: <strong class="text-sky-300">{response.intent}</strong></span>
-                <span>•</span>
-                <span>🚨 Transbordo: {handoff_badge}</span>
-                <span>•</span>
-                <span>👤 Lead: <span class="text-slate-300">{lead.name or "Pendente"}</span> | <span class="text-slate-300">{lead.desired_service or "A definir"}</span></span>
-            </div>
-        </div>
-        """
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/chat_messages.html",
+        context={
+            "mode": mode,
+            "cleaned": cleaned,
+            "response": response,
+        },
     )
 
 
 @app.post("/chat/reset", response_class=HTMLResponse)
-def reset_chat(session_id: str = Form("web_user")):
-    """Reset the web chat conversation session."""
-    web_orchestrator.reset_session(session_id)
-    return HTMLResponse(
-        """
-        <div class="text-center my-4">
-            <span class="text-[11px] bg-slate-800/80 text-slate-400 px-3 py-1 rounded-full border border-slate-700/50">
-                🔄 Conversa reiniciada. Envie uma mensagem para começar!
-            </span>
-        </div>
-        """
+def reset_chat(
+    request: Request,
+    session_id: str = Form("web_user"),
+    clinic_slug: str = Form(default=settings.active_client),
+):
+    """Reset the web simulator conversation session."""
+    try:
+        orchestrator = _get_orchestrator_for_slug(clinic_slug)
+    except (ValueError, FileNotFoundError):
+        orchestrator = web_orchestrator
+
+    orchestrator.reset_session(session_id)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/chat_reset.html",
+        context={},
     )
 
 
 @app.get("/leads", response_class=HTMLResponse)
-def list_leads_partial():
-    """Return an HTMX partial HTML table of all captured leads."""
+def list_leads_partial(
+    request: Request,
+    clinic: str | None = None,
+    include_sandbox: bool = True,
+):
+    """Return an HTMX partial HTML table of captured leads with optional clinic and sandbox filtering."""
+    available_clinics = list_available_clinics()
+    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
-        leads = repo.list_leads()
-
-        if not leads:
-            return HTMLResponse(
-                """
-                <div class="text-center py-6 text-slate-500 text-xs">
-                    Nenhum lead qualificado no banco ainda. Converse com o bot para capturar!
-                </div>
-                """
-            )
-
-        rows = []
-        for lead in leads:
-            status_badge = (
-                '<span class="px-2 py-0.5 text-[10px] bg-emerald-500/20 text-emerald-400 rounded-full font-semibold border border-emerald-500/30">Completo</span>'
-                if lead.is_complete
-                else '<span class="px-2 py-0.5 text-[10px] bg-amber-500/20 text-amber-400 rounded-full font-semibold border border-amber-500/30">Em qualificação</span>'
-            )
-            rows.append(
-                f"""
-                <tr class="border-b border-slate-800/60 hover:bg-slate-800/30 text-xs">
-                    <td class="py-2.5 px-3 font-medium text-white">{lead.name or "Pendente"}</td>
-                    <td class="py-2.5 px-3 text-slate-300">{lead.phone or "-"}</td>
-                    <td class="py-2.5 px-3 text-slate-300">{lead.desired_service or "-"}</td>
-                    <td class="py-2.5 px-3 text-center">{status_badge}</td>
-                </tr>
-                """
-            )
-
-        table_html = f"""
-        <table class="w-full text-left border-collapse">
-            <thead>
-                <tr class="border-b border-slate-800 text-[11px] text-slate-400 font-semibold uppercase tracking-wider">
-                    <th class="py-2 px-3">Paciente</th>
-                    <th class="py-2 px-3">Telefone</th>
-                    <th class="py-2 px-3">Serviço</th>
-                    <th class="py-2 px-3 text-center">Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {"".join(rows)}
-            </tbody>
-        </table>
-        """
-        return HTMLResponse(table_html)
+        leads = repo.list_leads(
+            clinic_name=clinic_name,
+            exclude_sandbox=not include_sandbox,
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/leads_table.html",
+            context={"leads": leads},
+        )
     finally:
         db.close()
 
 
 @app.get("/leads/export.csv")
-def export_leads_csv():
+def export_leads_csv(
+    clinic: str | None = None,
+    include_sandbox: bool = True,
+):
     """Download leads as a CSV spreadsheet encoded in UTF-8 with BOM for Excel."""
+    available_clinics = list_available_clinics()
+    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
-        leads = repo.list_leads()
+        leads = repo.list_leads(
+            clinic_name=clinic_name,
+            exclude_sandbox=not include_sandbox,
+        )
         csv_text = export_leads_to_csv(leads)
-        # Encode with utf-8-sig (with BOM) for instant perfect formatting in Excel
         return Response(
             content=csv_text.encode("utf-8-sig"),
             media_type="text/csv",
@@ -307,12 +480,17 @@ def export_leads_csv():
 
 @app.get("/metrics")
 @app.get("/api/metrics")
-def get_metrics(clinic: str | None = None):
+def get_metrics(clinic: str | None = None, include_sandbox: bool = True):
     """Return consolidated agency metrics for conversations, leads, conversions, and handoffs."""
+    available_clinics = list_available_clinics()
+    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
-        return repo.get_agency_metrics(clinic_name=clinic)
+        return repo.get_agency_metrics(
+            clinic_name=clinic_name,
+            exclude_sandbox=not include_sandbox,
+        )
     finally:
         db.close()
 

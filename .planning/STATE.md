@@ -2,9 +2,9 @@
 
 **Data:** 2026-12-08  
 **Modo de Orquestração:** `/gsd-python-workflow` (Python + FastAPI + Jinja2 + HTMX + Tailwind CSS, Zero Node.js)  
-**Marco Concluído:** Fase 9 — Integração Oficial Meta WhatsApp Cloud API em Produção ✅  
-**Fase Atual:** **Pronto para Fase 10 — Aprimoramentos Contínuos** (`Phase 1: Discuss`)  
-**Status Técnico:** **101 testes passando (`pytest -v`)** | **`ruff check .` 100% limpo** | **Deploy ao vivo no Render funcionando no WhatsApp real**
+**Marco Concluído:** Fase 10 — Fallback Real do Gemini & Painel Operacional ✅  
+**Fase Atual:** **Fase 10 concluída e publicada na branch `main` (pronto para próxima etapa via `Phase 1: Discuss`)**  
+**Status Técnico:** **113 testes passando (`pytest -v`)** | **`ruff check .` 100% limpo** | **Deploy automático em `main` (Render + Supabase)**
 
 ---
 
@@ -45,12 +45,11 @@
 
 ## 🔍 Pontos Conhecidos & Backlog Sugerido para Próximas Fases
 
-1. **Fallback real do Gemini (`app/llm/gemini_provider.py`):** Hoje, quando `GEMINI_MODEL=gemini-3.5-flash-lite` retorna `503 Service Unavailable`, o `fallback_model` padrão também é `gemini-3.5-flash-lite` (impedindo troca de modelo). Ajustar fallback automático para `gemini-3.8-flash` (e vice-versa).
-2. **Notificação real de Transbordo (`NotificationService`):** Enviar alerta automático no WhatsApp do responsável da clínica (`notification_phone`) usando `MetaCloudGateway` / template quando houver handoff (`dor/urgência`, `reclamação`, `desconto`, `pedido humano`).
-3. **Suporte a Templates Meta (`131047`):** Se um paciente ficar >24h sem interagir, suportar envio de template aprovado para reengajamento ou avisos.
-4. **Painel Admin / Multi-Clínica na Web (`HTMX`):** Exibir métricas da agência, troca/gestão visual de clínicas (`clients/*.yaml`), histórico de conversas e reativação com 1 clique no dashboard `/` (hoje focado no simulador + leads).
-5. **Cold Start no Render Free / Keepalive ou Upgrade:** Em plano gratuito, o Render hiberna após inatividade (atrasando a 1ª requisição ~30–50s); monitorar necessidade de plano Starter ou ping leve se aplicável.
-6. **Pausa por Inatividade no Supabase Free (7 dias):** Projetos gratuitos do Supabase pausam após 7 dias seguidos sem nenhuma consulta ao banco; observar que `/health` não acessa o banco (apenas `/`, `/metrics` e webhooks).
+1. **Notificação real de Transbordo (`NotificationService`):** Enviar alerta automático no WhatsApp do responsável da clínica (`notification_phone`) usando `MetaCloudGateway` / template quando houver handoff (`dor/urgência`, `reclamação`, `desconto`, `pedido humano`).
+2. **Suporte a Templates Meta (`131047`):** Se um paciente ficar >24h sem interagir, suportar envio de template aprovado para reengajamento ou avisos.
+3. **Revisão de Segurança do Painel Web:** Proteger rotas administrativas e painel `/` com autenticação antes de ampliar uso por múltiplas clínicas externas.
+4. **Cold Start no Render Free / Keepalive ou Upgrade:** Em plano gratuito, o Render hiberna após inatividade (atrasando a 1ª requisição ~30–50s); monitorar necessidade de plano Starter ou ping leve se aplicável.
+5. **Pausa por Inatividade no Supabase Free (7 dias):** Projetos gratuitos do Supabase pausam após 7 dias seguidos sem nenhuma consulta ao banco; observar que `/health` não acessa o banco (apenas `/`, `/metrics` e webhooks).
 
 ---
 

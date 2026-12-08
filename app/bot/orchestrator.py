@@ -15,7 +15,7 @@ from app.bot.schemas import BotResponse, LeadFields
 from app.db.database import SessionLocal
 from app.db.models import ConversationModel
 from app.db.repository import ChatbotRepository
-from app.llm.base import LLMMessage, LLMProvider
+from app.llm.base import LLMMessage, LLMProvider, LLMProviderError
 from app.llm.factory import get_llm_provider
 from app.services.lead_service import LeadService
 
@@ -448,7 +448,7 @@ class ConversationOrchestrator:
         messages: list[LLMMessage],
         current_lead: LeadFields,
     ) -> BotResponse:
-        """Call LLM with 1 retry on invalid JSON, falling back to safe response."""
+        """Call LLM with 1 retry ONLY on JSON/schema parsing failures, falling back safely."""
         try:
             raw_output = self.llm_provider.generate_response(
                 system_instruction=system_instruction,
@@ -456,13 +456,19 @@ class ConversationOrchestrator:
                 response_schema=BotResponse,
             )
             return parse_bot_response(raw_output)
+        except LLMProviderError as provider_error:
+            logger.error(
+                "Provedor LLM indisponível após retries e fallback: %s. Acionando resposta segura.",
+                provider_error,
+            )
+            return get_safe_fallback_response(reason="llm_unavailable", current_lead=current_lead)
         except Exception as first_error:
             logger.warning(
                 "Primeira tentativa de geração/parse falhou: %s. Tentando novamente...",
                 first_error,
             )
 
-        # Retry once
+        # Retry once only for non-provider failures (e.g. malformed JSON from model output)
         try:
             retry_messages = list(messages) + [
                 LLMMessage(
@@ -476,6 +482,12 @@ class ConversationOrchestrator:
                 response_schema=BotResponse,
             )
             return parse_bot_response(raw_output)
+        except LLMProviderError as provider_error:
+            logger.error(
+                "Provedor LLM indisponível na segunda tentativa: %s. Acionando resposta segura.",
+                provider_error,
+            )
+            return get_safe_fallback_response(reason="llm_unavailable", current_lead=current_lead)
         except Exception as second_error:
             logger.error(
                 "Segunda tentativa falhou: %s. Acionando resposta segura e transbordo.",

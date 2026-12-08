@@ -24,6 +24,9 @@ def get_llm_provider(provider_name: str | None = None) -> LLMProvider:
         return GeminiProvider(
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
+            fallback_models=settings.gemini_fallback_list,
+            max_retries=settings.gemini_max_retries,
+            timeout_seconds=settings.gemini_timeout_seconds,
         )
 
     if selected == "claude":

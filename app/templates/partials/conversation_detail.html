@@ -1,0 +1,107 @@
+{% if not detail %}
+<div class="p-6 text-center space-y-2">
+  <p class="text-sm font-semibold text-rose-200">Conversa não encontrada.</p>
+  <p class="text-xs text-slate-400">Atualize a lista de conversas ao lado para carregar os registros atuais do banco.</p>
+</div>
+{% else %}
+{% set conv = detail.conversation %}
+{% set lead = detail.lead %}
+<div class="flex flex-col h-full">
+  <!-- Cabecalho da conversa selecionada -->
+  <div class="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div>
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="text-base font-semibold text-white">
+          {{ (lead.name if lead and lead.name else None) or conv.user_phone or conv.session_id }}
+        </h3>
+        {% if conv.status == "human" %}
+        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-rose-950 text-rose-200 border border-rose-800">
+          Transbordo humano
+        </span>
+        {% elif conv.status == "opted_out" %}
+        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-slate-800 text-slate-300 border border-slate-700">
+          Opt-out
+        </span>
+        {% else %}
+        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+          Bot ativo
+        </span>
+        {% endif %}
+      </div>
+      <p class="text-xs text-slate-400 mt-1">
+        Clínica: {{ conv.clinic_name }}
+        {% if conv.user_phone %} • Telefone: {{ conv.user_phone }}{% endif %}
+        • Sessão: <span class="font-mono">{{ conv.session_id }}</span>
+      </p>
+      {% if conv.handoff_reason %}
+      <p class="text-xs text-rose-200 mt-1">
+        Motivo da pausa: {{ handoff_labels.get(conv.handoff_reason, conv.handoff_reason) }}
+      </p>
+      {% endif %}
+    </div>
+
+    {% if conv.status == "human" %}
+    <button
+      type="button"
+      hx-post="/dashboard/conversations/{{ conv.id }}/reactivate"
+      hx-target="#conversation-detail-panel"
+      hx-swap="innerHTML"
+      hx-indicator="#detail-loading"
+      class="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+      Reativar Bot Agora
+    </button>
+    {% endif %}
+  </div>
+
+  {% if reactivated %}
+  <div role="status" class="mx-4 mt-3 p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
+    Bot reativado para este contato. Novas mensagens recebidas voltarão a ser respondidas automaticamente.
+  </div>
+  {% endif %}
+
+  <!-- Resumo do Lead -->
+  {% if lead %}
+  <div class="mx-4 mt-3 p-3 rounded-lg bg-slate-950 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+    <div>
+      <span class="text-slate-400">Paciente:</span>
+      <span class="text-slate-100 font-medium">{{ lead.name or "Pendente" }}</span>
+    </div>
+    <div>
+      <span class="text-slate-400">Serviço:</span>
+      <span class="text-slate-100 font-medium">{{ lead.desired_service or "A definir" }}</span>
+    </div>
+    <div>
+      <span class="text-slate-400">Qualificação:</span>
+      {% if lead.is_complete %}
+      <span class="text-emerald-300 font-semibold">Completo</span>
+      {% else %}
+      <span class="text-amber-200 font-semibold">Em qualificação</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Linha do tempo de mensagens -->
+  <div class="flex-1 p-4 space-y-3 overflow-y-auto max-h-[420px]">
+    {% if detail.messages %}
+      {% for msg in detail.messages %}
+      <div class="flex {% if msg.role == 'user' %}justify-end{% else %}justify-start{% endif %}">
+        <div class="max-w-[85%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border {% if msg.role == 'user' %}bg-emerald-950 border-emerald-800 text-slate-100{% else %}bg-slate-800 border-slate-700 text-slate-100{% endif %}">
+          <div class="flex items-center justify-between gap-4 text-[11px] text-slate-400 mb-1">
+            <span class="font-semibold {% if msg.role == 'user' %}text-emerald-300{% else %}text-sky-200{% endif %}">
+              {% if msg.role == "user" %}Paciente{% else %}Assistente / Equipe{% endif %}
+            </span>
+            {% if msg.created_at %}
+            <span>{{ msg.created_at.strftime("%d/%m %H:%M") }}</span>
+            {% endif %}
+          </div>
+          <p class="whitespace-pre-line break-words">{{ msg.content }}</p>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+    <p class="text-xs text-slate-400 text-center py-6">Nenhuma mensagem gravada nesta conversa ainda.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

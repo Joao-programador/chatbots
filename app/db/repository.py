@@ -3,12 +3,31 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy.orm import Session
+from sqlalchemy import case, not_, or_
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.bot.schemas import LeadFields
-from app.db.models import ConversationModel, LeadModel, MessageModel
+from app.db.models import ConversationModel, LeadModel, MessageModel, utc_now
 
 logger = logging.getLogger(__name__)
+
+
+def is_sandbox_session(session_id: str | None) -> bool:
+    """Identify local web simulator or automated test sessions by session_id prefix."""
+    if not session_id:
+        return False
+    return session_id == "web_user" or session_id.startswith("web_") or session_id.startswith("test_")
+
+
+def _non_sandbox_condition():
+    """SQLAlchemy filter condition excluding simulator/test sessions."""
+    return not_(
+        or_(
+            ConversationModel.session_id == "web_user",
+            ConversationModel.session_id.startswith("web_"),
+            ConversationModel.session_id.startswith("test_"),
+        )
+    )
 
 
 class ChatbotRepository:
@@ -145,14 +164,114 @@ class ChatbotRepository:
         self.db.refresh(lead)
         return lead
 
-    def list_leads(self, clinic_name: str | None = None, only_completed: bool = False) -> list[LeadModel]:
-        """List leads with optional filtering by clinic and completion status."""
-        query = self.db.query(LeadModel).order_by(LeadModel.created_at.desc())
+    def list_leads(
+        self,
+        clinic_name: str | None = None,
+        only_completed: bool = False,
+        exclude_sandbox: bool = False,
+    ) -> list[LeadModel]:
+        """List leads with optional filtering by clinic, completion status, and sandbox exclusion."""
+        query = (
+            self.db.query(LeadModel)
+            .join(ConversationModel, LeadModel.conversation_id == ConversationModel.id)
+            .options(joinedload(LeadModel.conversation))
+            .order_by(LeadModel.created_at.desc())
+        )
         if clinic_name:
             query = query.filter(LeadModel.clinic_name == clinic_name)
         if only_completed:
             query = query.filter(LeadModel.is_complete.is_(True))
+        if exclude_sandbox:
+            query = query.filter(_non_sandbox_condition())
         return query.all()
+
+    def list_conversations(
+        self,
+        clinic_name: str | None = None,
+        status: str | None = None,
+        exclude_sandbox: bool = False,
+        limit: int = 50,
+    ) -> list[dict]:
+        """List conversations prioritizing pending human handoffs and recent updates."""
+        query = (
+            self.db.query(ConversationModel)
+            .options(joinedload(ConversationModel.lead), selectinload(ConversationModel.messages))
+            .order_by(
+                case((ConversationModel.status == "human", 0), else_=1),
+                ConversationModel.updated_at.desc(),
+            )
+        )
+        if clinic_name:
+            query = query.filter(ConversationModel.clinic_name == clinic_name)
+        if status and status != "all":
+            query = query.filter(ConversationModel.status == status)
+        if exclude_sandbox:
+            query = query.filter(_non_sandbox_condition())
+
+        conversations = query.limit(limit).all()
+        items: list[dict] = []
+        for conv in conversations:
+            last_msg = conv.messages[-1] if conv.messages else None
+            lead = conv.lead
+            items.append(
+                {
+                    "id": conv.id,
+                    "session_id": conv.session_id,
+                    "clinic_name": conv.clinic_name,
+                    "user_phone": conv.user_phone or (lead.phone if lead else None),
+                    "status": conv.status,
+                    "handoff_reason": conv.handoff_reason,
+                    "created_at": conv.created_at,
+                    "updated_at": conv.updated_at,
+                    "message_count": len(conv.messages),
+                    "last_message_preview": (last_msg.content[:110] if last_msg else ""),
+                    "last_message_role": (last_msg.role if last_msg else None),
+                    "lead_name": lead.name if lead else None,
+                    "lead_service": lead.desired_service if lead else None,
+                    "lead_complete": bool(lead.is_complete) if lead else False,
+                    "is_sandbox": is_sandbox_session(conv.session_id),
+                }
+            )
+        return items
+
+    def get_conversation_detail(self, conversation_id: int) -> dict | None:
+        """Return full conversation metadata, chronological messages, and associated lead."""
+        conv = (
+            self.db.query(ConversationModel)
+            .options(joinedload(ConversationModel.lead), selectinload(ConversationModel.messages))
+            .filter(ConversationModel.id == conversation_id)
+            .first()
+        )
+        if not conv:
+            return None
+
+        ordered_messages = sorted(
+            conv.messages,
+            key=lambda m: (m.created_at.replace(tzinfo=None) if m.created_at else datetime.min, m.id),
+        )
+        return {
+            "conversation": conv,
+            "messages": ordered_messages,
+            "lead": conv.lead,
+            "is_sandbox": is_sandbox_session(conv.session_id),
+        }
+
+    def reactivate_conversation(self, conversation_id: int) -> ConversationModel | None:
+        """Return a paused/handed-off conversation back to 'bot' status."""
+        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+        if not conv:
+            return None
+        conv.status = "bot"
+        conv.handoff_reason = None
+        conv.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(conv)
+        return conv
+
+    def list_clinic_names(self) -> list[str]:
+        """Return distinct clinic names stored across conversations."""
+        rows = self.db.query(ConversationModel.clinic_name).distinct().all()
+        return sorted({row[0] for row in rows if row[0]})
 
     def delete_data_older_than(self, days: int) -> int:
         """LGPD routine: purge conversations and associated messages/leads older than N days."""
@@ -170,26 +289,34 @@ class ChatbotRepository:
         )
         return count
 
-    def get_agency_metrics(self, clinic_name: str | None = None) -> dict:
+    def get_agency_metrics(
+        self,
+        clinic_name: str | None = None,
+        exclude_sandbox: bool = False,
+    ) -> dict:
         """Calculate aggregate performance and conversion metrics for agency monitoring."""
         conv_query = self.db.query(ConversationModel)
-        lead_query = self.db.query(LeadModel)
+        lead_query = self.db.query(LeadModel).join(
+            ConversationModel, LeadModel.conversation_id == ConversationModel.id
+        )
+        msg_query = self.db.query(MessageModel).join(
+            ConversationModel, MessageModel.conversation_id == ConversationModel.id
+        )
 
         if clinic_name:
             conv_query = conv_query.filter(ConversationModel.clinic_name == clinic_name)
             lead_query = lead_query.filter(LeadModel.clinic_name == clinic_name)
+            msg_query = msg_query.filter(ConversationModel.clinic_name == clinic_name)
 
-        total_conversations = conv_query.count()
-        total_messages = (
-            self.db.query(MessageModel).count()
-            if not clinic_name
-            else (
-                self.db.query(MessageModel)
-                .join(ConversationModel, MessageModel.conversation_id == ConversationModel.id)
-                .filter(ConversationModel.clinic_name == clinic_name)
-                .count()
-            )
-        )
+        if exclude_sandbox:
+            non_sandbox = _non_sandbox_condition()
+            conv_query = conv_query.filter(non_sandbox)
+            lead_query = lead_query.filter(non_sandbox)
+            msg_query = msg_query.filter(non_sandbox)
+
+        conversations = conv_query.all()
+        total_conversations = len(conversations)
+        total_messages = msg_query.count()
 
         all_leads = lead_query.all()
         total_leads = len(all_leads)
@@ -203,7 +330,7 @@ class ChatbotRepository:
 
         status_counts: dict[str, int] = {}
         handoffs_by_reason: dict[str, int] = {}
-        for conv in conv_query.all():
+        for conv in conversations:
             status_counts[conv.status] = status_counts.get(conv.status, 0) + 1
             if conv.handoff_reason:
                 handoffs_by_reason[conv.handoff_reason] = handoffs_by_reason.get(conv.handoff_reason, 0) + 1
@@ -222,6 +349,8 @@ class ChatbotRepository:
             "completed_leads": completed_leads,
             "conversion_rate_percent": conversion_rate,
             "status_distribution": status_counts,
+            "human_waiting_count": status_counts.get("human", 0),
+            "bot_active_count": status_counts.get("bot", 0),
             "handoff_count": sum(handoffs_by_reason.values()),
             "handoffs_by_reason": handoffs_by_reason,
             "top_services": top_services,

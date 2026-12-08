@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Painel & Simulador WhatsApp — Chatbot Clínicas</title>
+  <title>Chatbot Clínicas IA | Painel Operacional</title>
   <!-- Tailwind CSS via CDN (Zero Node.js) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- HTMX via CDN -->
@@ -11,275 +11,591 @@
   <style>
     .htmx-indicator { display: none !important; }
     .htmx-request .htmx-indicator,
-    .htmx-request.htmx-indicator { display: flex !important; }
+    .htmx-request.htmx-indicator { display: inline-flex !important; }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-6 selection:bg-emerald-500 selection:text-black">
-  <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-    
-    <!-- Coluna Esquerda: Status, Métricas & Tabela de Leads (5 colunas) -->
-    <div class="lg:col-span-5 space-y-4">
-      
-      <!-- Card Superior: Status do Servidor -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-2xl backdrop-blur-xl">
-        <div class="flex items-center justify-between pb-4 border-b border-slate-800/80">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span class="text-xs font-semibold tracking-wider uppercase text-emerald-400">Servidor Ativo</span>
-            </div>
-            <h1 class="text-lg font-bold tracking-tight text-white mt-1">Chatbot Clínicas IA</h1>
-            <p class="text-[11px] text-slate-400">MVP Agência — Banco SQLite & Leads</p>
-          </div>
-          <div class="px-2.5 py-1 bg-slate-800 border border-slate-700/60 rounded-full text-xs font-mono text-slate-300">
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-emerald-400 selection:text-slate-950">
+  <div class="max-w-7xl mx-auto px-4 py-4 md:px-6 md:py-6 space-y-5">
+
+    <!-- Cabecalho Operacional -->
+    <header class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400" aria-hidden="true"></span>
+          <span class="text-xs font-semibold uppercase tracking-wide text-emerald-300">Servidor Ativo</span>
+          <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-xs font-mono text-slate-200">
             v{{ version }}
-          </div>
+          </span>
         </div>
+        <h1 class="text-xl md:text-2xl font-bold tracking-tight text-white">Chatbot Clínicas IA</h1>
+        <p class="text-xs text-slate-300">
+          Central operacional WhatsApp, acompanhamento de transbordos humanos, leads e sandbox de testes.
+        </p>
+      </div>
 
-        <!-- Cards Grid -->
-        <div class="grid grid-cols-2 gap-2 my-4">
-          <div class="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/60">
-            <span class="text-[10px] text-slate-400 font-medium">Ambiente</span>
-            <p class="text-xs font-semibold text-emerald-400 mt-0.5 capitalize">{{ environment }}</p>
+      <!-- Filtros Globais & Links de API -->
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+        <form id="global-filters" class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="global-clinic-filter" class="text-[11px] font-medium text-slate-300">Filtrar clínica</label>
+            <select
+              id="global-clinic-filter"
+              name="clinic"
+              onchange="onGlobalFilterChange()"
+              class="min-h-[44px] sm:min-h-[38px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3 py-1.5 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              <option value="">Todas as clínicas</option>
+              {% for cname in clinic_names %}
+              <option value="{{ cname }}">{{ cname }}</option>
+              {% endfor %}
+            </select>
           </div>
-          <div class="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/60">
-            <span class="text-[10px] text-slate-400 font-medium">Cliente Ativo</span>
-            <p class="text-xs font-semibold text-sky-400 mt-0.5 truncate">{{ active_client }}</p>
-          </div>
-          <div class="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/60">
-            <span class="text-[10px] text-slate-400 font-medium">Provedor IA</span>
-            <p class="text-xs font-semibold text-amber-400 mt-0.5 uppercase">{{ llm_provider }}</p>
-          </div>
-          <div class="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/60">
-            <span class="text-[10px] text-slate-400 font-medium">Banco</span>
-            <p class="text-xs font-semibold text-indigo-400 mt-0.5">SQLite (Disco)</p>
-          </div>
-        </div>
 
-        <!-- Links rápidos -->
-        <div class="flex items-center justify-between pt-3 border-t border-slate-800/80 text-[11px] text-slate-400">
-          <a href="/docs" target="_blank" class="hover:text-emerald-400 transition-colors underline underline-offset-4">
-            Swagger Docs (/docs) ↗
+          <label class="min-h-[44px] sm:min-h-[38px] flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none pt-4 sm:pt-5">
+            <input type="hidden" id="global-sandbox-hidden" name="include_sandbox" value="false">
+            <input
+              id="global-sandbox-toggle"
+              type="checkbox"
+              onchange="onGlobalFilterChange()"
+              class="w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 cursor-pointer">
+            <span>Incluir sessões Sandbox</span>
+          </label>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2 sm:pt-5">
+          <button
+            type="button"
+            onclick="refreshAllData()"
+            class="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            Atualizar Dados
+          </button>
+          <a
+            href="/docs"
+            target="_blank"
+            rel="noopener"
+            class="min-h-[44px] sm:min-h-[38px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            API Docs
           </a>
-          <a href="/health" target="_blank" class="hover:text-emerald-400 transition-colors underline underline-offset-4">
-            JSON (/health) ↗
+          <a
+            href="/health"
+            target="_blank"
+            rel="noopener"
+            class="min-h-[44px] sm:min-h-[38px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            Health JSON
           </a>
         </div>
       </div>
+    </header>
 
-      <!-- Card Inferior: Leads Capturados (HTMX + CSV) -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-2xl backdrop-blur-xl">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-800/80">
-          <div class="flex items-center gap-2">
-            <span class="text-base">📋</span>
-            <h2 class="text-sm font-semibold text-white">Leads Capturados</h2>
+    <!-- Banner Global de Erro HTMX (R-27) -->
+    <div
+      id="htmx-error-banner"
+      role="alert"
+      class="hidden bg-rose-950 border border-rose-800 text-rose-200 rounded-xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <p id="htmx-error-message">Falha ao atualizar dados do painel. Verifique a conexão e tente novamente.</p>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onclick="refreshAllData(); hideErrorBanner();"
+          class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold border border-rose-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Tentar novamente
+        </button>
+        <button
+          type="button"
+          onclick="hideErrorBanner()"
+          class="px-3 py-1.5 rounded-lg bg-rose-900 hover:bg-rose-800 text-rose-100 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Fechar
+        </button>
+      </div>
+    </div>
+
+    <!-- Navegacao por Abas Acessivel -->
+    <nav aria-label="Seções do painel">
+      <div role="tablist" class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+        <button
+          id="tab-btn-operacao"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-operacao"
+          onclick="switchTab('operacao')"
+          class="tab-btn min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-emerald-700 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Operação ao Vivo
+        </button>
+        <button
+          id="tab-btn-leads"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-leads"
+          onclick="switchTab('leads')"
+          class="tab-btn min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Leads
+        </button>
+        <button
+          id="tab-btn-sandbox"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-sandbox"
+          onclick="switchTab('sandbox')"
+          class="tab-btn min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Clínica &amp; Sandbox
+        </button>
+      </div>
+    </nav>
+
+    <!-- ABA 1: Operacao ao Vivo -->
+    <main id="panel-operacao" role="tabpanel" aria-labelledby="tab-btn-operacao" class="space-y-5">
+      <div
+        id="overview-panel"
+        hx-get="/dashboard/overview"
+        hx-include="#global-filters"
+        hx-trigger="refreshDashboard from:body">
+        {% include "partials/overview.html" %}
+      </div>
+
+      <!-- Fila de Conversas e Historico -->
+      <section aria-label="Atendimentos e transbordos humanos" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Fila -->
+        <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+          <div class="p-4 border-b border-slate-800 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Fila de Conversas</h2>
+              <span id="conversations-loading" class="htmx-indicator items-center gap-1.5 text-xs text-emerald-300">
+                Carregando...
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por status da conversa">
+              <button
+                type="button"
+                data-status="all"
+                onclick="setConversationStatus('all')"
+                class="status-filter-btn min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-700 text-white cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Todas
+              </button>
+              <button
+                type="button"
+                data-status="human"
+                onclick="setConversationStatus('human')"
+                class="status-filter-btn min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Transbordo Humano
+              </button>
+              <button
+                type="button"
+                data-status="bot"
+                onclick="setConversationStatus('bot')"
+                class="status-filter-btn min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Bot Ativo
+              </button>
+              <button
+                type="button"
+                data-status="opted_out"
+                onclick="setConversationStatus('opted_out')"
+                class="status-filter-btn min-h-[38px] px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Opt-out
+              </button>
+            </div>
+            <input type="hidden" id="conversation-status-input" name="status" value="all">
           </div>
-          <div class="flex items-center gap-2">
-            <button 
-              hx-get="/leads" 
-              hx-target="#leads-container" 
-              hx-swap="innerHTML"
-              class="text-[10px] font-semibold px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors cursor-pointer border border-slate-700/60">
-              🔄 Atualizar
+
+          <div
+            id="conversations-list"
+            class="max-h-[520px] overflow-y-auto"
+            hx-get="/dashboard/conversations"
+            hx-include="#global-filters, #conversation-status-input"
+            hx-indicator="#conversations-loading"
+            hx-trigger="refreshDashboard from:body">
+            {% include "partials/conversations_list.html" %}
+          </div>
+        </div>
+
+        <!-- Historico da Conversa -->
+        <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl min-h-[420px] flex flex-col overflow-hidden">
+          <div id="detail-loading" class="htmx-indicator px-4 py-2 bg-slate-950 border-b border-slate-800 text-xs text-emerald-300">
+            Carregando histórico da conversa...
+          </div>
+          <div id="conversation-detail-panel" class="flex-1 flex flex-col">
+            {% if detail %}
+              {% include "partials/conversation_detail.html" %}
+            {% else %}
+            <div class="p-8 text-center my-auto space-y-2">
+              <h3 class="text-sm font-semibold text-white">Nenhuma conversa selecionada</h3>
+              <p class="text-xs text-slate-400 max-w-md mx-auto">
+                Selecione um contato na fila ao lado para ler o histórico completo das mensagens e reativar o atendimento automático quando necessário.
+              </p>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ABA 2: Leads -->
+    <section id="panel-leads" role="tabpanel" aria-labelledby="tab-btn-leads" class="hidden space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-800">
+          <div>
+            <h2 class="text-base font-semibold text-white">Leads Capturados</h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Contatos qualificados ou em qualificação. O filtro de clínica e Sandbox do topo se aplica a esta lista e ao CSV.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="leads-loading" class="htmx-indicator text-xs text-emerald-300 mr-1">Atualizando...</span>
+            <button
+              type="button"
+              hx-get="/leads"
+              hx-target="#leads-container"
+              hx-include="#global-filters"
+              hx-indicator="#leads-loading"
+              class="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold rounded-lg border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Atualizar Leads
             </button>
-            <a 
-              href="/leads/export.csv" 
-              class="text-[10px] font-semibold px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow">
-              <span>📥 Baixar CSV</span>
+            <a
+              id="export-csv-link"
+              href="/leads/export.csv?include_sandbox=false"
+              class="min-h-[44px] sm:min-h-[38px] inline-flex items-center px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Exportar CSV (Excel)
             </a>
           </div>
         </div>
 
-        <!-- Container da Tabela HTMX -->
-        <div id="leads-container" class="mt-3 overflow-x-auto max-h-[220px] overflow-y-auto">
-          {% if leads %}
-          <table class="w-full text-left border-collapse">
-            <thead>
-              <tr class="border-b border-slate-800 text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                <th class="py-1.5 px-2">Paciente</th>
-                <th class="py-1.5 px-2">Telefone</th>
-                <th class="py-1.5 px-2">Serviço</th>
-                <th class="py-1.5 px-2 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for lead in leads %}
-              <tr class="border-b border-slate-800/60 hover:bg-slate-800/30 text-xs">
-                <td class="py-2 px-2 font-medium text-white truncate max-w-[100px]">{{ lead.name or "Pendente" }}</td>
-                <td class="py-2 px-2 text-slate-300 text-[11px]">{{ lead.phone or "-" }}</td>
-                <td class="py-2 px-2 text-slate-300 text-[11px] truncate max-w-[110px]">{{ lead.desired_service or "-" }}</td>
-                <td class="py-2 px-2 text-center">
-                  {% if lead.is_complete %}
-                  <span class="px-1.5 py-0.5 text-[9px] bg-emerald-500/20 text-emerald-400 rounded-full font-semibold border border-emerald-500/30">Completo</span>
-                  {% else %}
-                  <span class="px-1.5 py-0.5 text-[9px] bg-amber-500/20 text-amber-400 rounded-full font-semibold border border-amber-500/30">Em qualificação</span>
-                  {% endif %}
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-          {% else %}
-          <div class="text-center py-6 text-slate-500 text-xs">
-            Nenhum lead salvo no banco ainda. Converse com o bot ao lado para capturar!
-          </div>
-          {% endif %}
+        <div
+          id="leads-container"
+          class="mt-3"
+          hx-get="/leads"
+          hx-include="#global-filters"
+          hx-indicator="#leads-loading"
+          hx-trigger="refreshDashboard from:body">
+          {% include "partials/leads_table.html" %}
         </div>
       </div>
+    </section>
 
-    </div>
-
-    <!-- Coluna Direita: Simulador de Chat WhatsApp (7 colunas) -->
-    <div class="lg:col-span-7 bg-slate-900/95 border border-slate-800 rounded-2xl shadow-2xl flex flex-col h-[650px] overflow-hidden">
-      
-      <!-- Topo estilo WhatsApp -->
-      <div class="bg-slate-800/90 border-b border-slate-700/80 px-5 py-3.5 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center text-white font-bold text-sm shadow">
-            🏥
-          </div>
+    <!-- ABA 3: Clinica & Sandbox -->
+    <section id="panel-sandbox" role="tabpanel" aria-labelledby="tab-btn-sandbox" class="hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Inspetor de Clinica YAML -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
           <div>
-            <h2 class="text-sm font-semibold text-white">Assistente da Clínica Sorriso & Estética</h2>
-            <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span class="text-[11px] text-emerald-400">online</span>
-              <span id="header-typing" class="htmx-indicator text-[11px] text-emerald-300 font-semibold items-center gap-1">
-                <span>•</span>
-                <span class="text-emerald-400">digitando</span>
-                <span class="animate-pulse">...</span>
-              </span>
-            </div>
+            <h2 class="text-base font-semibold text-white">Regras da Clínica (YAML)</h2>
+            <p class="text-xs text-slate-400">Conferência somente leitura dos arquivos versionados em <code>clients/</code>.</p>
+          </div>
+          <span id="clinic-loading" class="htmx-indicator text-xs text-emerald-300">Carregando...</span>
+        </div>
+
+        <div>
+          <label for="inspector-clinic-slug" class="block text-xs font-medium text-slate-300 mb-1.5">Selecionar configuração YAML</label>
+          <select
+            id="inspector-clinic-slug"
+            name="clinic_slug"
+            hx-get="/dashboard/clinic-info"
+            hx-target="#clinic-inspector-panel"
+            hx-indicator="#clinic-loading"
+            onchange="syncSimulatorClinic(this.value)"
+            class="w-full min-h-[44px] sm:min-h-[38px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3 py-2 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            {% for item in available_clinics %}
+            <option value="{{ item.slug }}" {% if item.slug == clinic_slug %}selected{% endif %}>
+              {{ item.name }} (clients/{{ item.slug }}.yaml){% if item.is_active %} [Ativa no WhatsApp]{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div id="clinic-inspector-panel">
+          {% include "partials/clinic_inspector.html" %}
+        </div>
+      </div>
+
+      <!-- Simulador Isolado -->
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-[660px] overflow-hidden">
+        <div class="bg-slate-800 border-b border-slate-700 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Simulador Sandbox (Sem envio ao WhatsApp real)</h2>
+            <p class="text-xs text-slate-300">
+              Testa prompts, preços e transbordo usando sessões isoladas (<code class="text-amber-200">web_user</code>).
+              <span id="header-typing" class="htmx-indicator text-emerald-300 font-semibold ml-1">Processando...</span>
+            </p>
+          </div>
+          <form
+            hx-post="/chat/reset"
+            hx-target="#chat-messages"
+            hx-swap="innerHTML">
+            <input type="hidden" id="reset-session-id" name="session_id" value="web_user">
+            <input type="hidden" id="reset-clinic-slug" name="clinic_slug" value="{{ clinic_slug }}">
+            <button
+              type="submit"
+              class="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 bg-slate-950 hover:bg-slate-900 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Reiniciar Chat
+            </button>
+          </form>
+        </div>
+
+        <div id="chat-messages" class="flex-1 p-4 overflow-y-auto space-y-2 bg-slate-950">
+          <div class="text-center my-3">
+            <span class="inline-block text-xs bg-slate-900 text-slate-300 px-3.5 py-1.5 rounded-lg border border-slate-800">
+              Digite uma mensagem abaixo para iniciar o teste no Sandbox.
+            </span>
           </div>
         </div>
-        <button 
-          hx-post="/chat/reset" 
-          hx-target="#chat-messages" 
-          hx-swap="innerHTML"
-          class="text-[11px] px-2.5 py-1 bg-slate-700/70 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors cursor-pointer border border-slate-600/50">
-          Reiniciar Chat
-        </button>
-      </div>
 
-      <!-- Janela de Mensagens -->
-      <div id="chat-messages" class="flex-1 p-5 overflow-y-auto space-y-2 bg-slate-950/50">
-        <div class="text-center my-3">
-          <span class="text-[11px] bg-slate-800/80 text-slate-400 px-3 py-1 rounded-full border border-slate-700/50">
-            💬 Digite uma mensagem abaixo para iniciar a conversa!
-          </span>
+        <div id="typing-indicator" class="htmx-indicator px-4 py-2 bg-slate-900 border-t border-slate-800 items-center justify-between">
+          <span class="text-xs font-medium text-emerald-300">Assistente virtual gerando resposta...</span>
         </div>
-      </div>
 
-      <!-- Indicador Visual de Digitando (estilo WhatsApp) -->
-      <div id="typing-indicator" class="htmx-indicator px-5 py-2.5 bg-slate-950/90 border-t border-slate-800/70 items-center justify-between">
-        <div class="flex items-center gap-2 bg-slate-800/90 text-slate-300 text-xs rounded-xl px-3.5 py-1.5 border border-slate-700/60 shadow">
-          <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-          <span class="text-[11px] font-medium text-emerald-300">Assistente virtual está digitando</span>
-          <span class="flex gap-1 items-center ml-1">
-            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce"></span>
-          </span>
-        </div>
-        <span class="text-[10px] text-slate-500 font-mono animate-pulse">Consultando cérebro IA...</span>
-      </div>
-
-      <!-- Barra de Ações Rápidas & Teste de Transbordo (Fase 4) -->
-      <div class="px-4 py-2.5 bg-slate-900/90 border-t border-slate-800/80">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Testar Gatilhos de Transbordo (F4):</span>
-          <button 
-            type="button" 
-            onclick="sendQuickMessage('#reativar', true)"
-            class="text-[10px] bg-emerald-950 text-emerald-300 hover:bg-emerald-900 border border-emerald-800/80 px-2 py-0.5 rounded cursor-pointer transition">
-            ▶️ Reativar (#reativar)
-          </button>
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          <button 
-            type="button" 
-            onclick="sendQuickMessage('Estou com dor insuportável e está sangrando muito!')"
-            class="text-[10px] bg-slate-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
-            🚨 Urgência / Dor
-          </button>
-          <button 
-            type="button" 
-            onclick="sendQuickMessage('Péssimo atendimento, quero fazer uma reclamação no Procon!')"
-            class="text-[10px] bg-slate-800 hover:bg-amber-950 hover:text-amber-300 hover:border-amber-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
-            😡 Reclamação
-          </button>
-          <button 
-            type="button" 
-            onclick="sendQuickMessage('Quero falar com uma atendente humana da recepção')"
-            class="text-[10px] bg-slate-800 hover:bg-sky-950 hover:text-sky-300 hover:border-sky-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
-            👤 Falar com Humano
-          </button>
-          <button 
-            type="button" 
-            onclick="sendQuickMessage('Achei caro, vocês fazem algum desconto à vista no Pix?')"
-            class="text-[10px] bg-slate-800 hover:bg-purple-950 hover:text-purple-300 hover:border-purple-800 border border-slate-700/60 text-slate-300 px-2.5 py-1 rounded-lg transition cursor-pointer">
-            💰 Desconto / Negociação
-          </button>
-        </div>
-      </div>
-
-      <!-- Barra de Input com HTMX -->
-      <div class="p-3 bg-slate-900 border-t border-slate-800">
-        <form 
-          id="chat-form"
-          hx-post="/chat" 
-          hx-target="#chat-messages" 
-          hx-swap="beforeend"
-          hx-indicator="#typing-indicator, #header-typing"
-          hx-disabled-elt="#submit-btn, #message-input"
-          hx-on::after-request="this.reset(); document.getElementById('from-me-toggle').checked = false; document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight; htmx.ajax('GET', '/leads', '#leads-container');"
-          class="space-y-2">
-          
-          <div class="flex items-center gap-2">
-            <input 
-              id="message-input"
-              type="text" 
-              name="message" 
-              placeholder="Digite como paciente (ou como recepcionista se marcar abaixo)..." 
-              required 
-              autocomplete="off"
-              class="flex-1 bg-slate-950 text-slate-100 text-xs rounded-xl px-4 py-3 border border-slate-800 focus:outline-none focus:border-emerald-500 disabled:opacity-50 transition-colors">
-            <button 
-              id="submit-btn"
-              type="submit" 
-              class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs px-4 py-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1 shadow">
-              <span>Enviar</span>
-              <span>➤</span>
+        <!-- Testes Rapidos de Transbordo -->
+        <div class="px-4 py-2.5 bg-slate-900 border-t border-slate-800">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-[11px] font-semibold text-slate-300 uppercase tracking-wide">Atalhos de teste de transbordo:</span>
+            <button
+              type="button"
+              onclick="sendQuickMessage('#reativar', true)"
+              class="min-h-[36px] text-xs bg-emerald-950 text-emerald-200 hover:bg-emerald-900 border border-emerald-800 px-2.5 py-1 rounded-md cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Reativar (#reativar)
             </button>
           </div>
-
-          <!-- Opção fromMe (Intervenção da Recepção) -->
-          <div class="flex items-center justify-between px-1">
-            <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer select-none">
-              <input 
-                id="from-me-toggle"
-                type="checkbox" 
-                name="from_me" 
-                value="true" 
-                class="w-3.5 h-3.5 rounded bg-slate-950 border-slate-700 text-indigo-600 focus:ring-0 cursor-pointer">
-              <span>Enviar como <strong>Recepcionista da Clínica</strong> (<code class="text-indigo-400">fromMe</code> — pausa automática)</span>
-            </label>
-            <span class="text-[10px] text-slate-400">Sincroniza com Leads ao lado</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onclick="sendQuickMessage('Estou com dor insuportável e está sangrando muito!')"
+              class="min-h-[36px] text-xs bg-slate-950 hover:bg-rose-950 hover:text-rose-200 border border-slate-800 text-slate-200 px-2.5 py-1 rounded-md cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Urgência / Dor
+            </button>
+            <button
+              type="button"
+              onclick="sendQuickMessage('Péssimo atendimento, quero fazer uma reclamação no Procon!')"
+              class="min-h-[36px] text-xs bg-slate-950 hover:bg-amber-950 hover:text-amber-200 border border-slate-800 text-slate-200 px-2.5 py-1 rounded-md cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Reclamação
+            </button>
+            <button
+              type="button"
+              onclick="sendQuickMessage('Quero falar com uma atendente humana da recepção')"
+              class="min-h-[36px] text-xs bg-slate-950 hover:bg-sky-950 hover:text-sky-200 border border-slate-800 text-slate-200 px-2.5 py-1 rounded-md cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Falar com Humano
+            </button>
+            <button
+              type="button"
+              onclick="sendQuickMessage('Achei caro, vocês fazem algum desconto à vista no Pix?')"
+              class="min-h-[36px] text-xs bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 px-2.5 py-1 rounded-md cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Desconto / Negociação
+            </button>
           </div>
-        </form>
+        </div>
+
+        <!-- Formulario de Envio -->
+        <div class="p-3.5 bg-slate-900 border-t border-slate-800">
+          <form
+            id="chat-form"
+            hx-post="/chat"
+            hx-target="#chat-messages"
+            hx-swap="beforeend"
+            hx-indicator="#typing-indicator, #header-typing"
+            hx-disabled-elt="#submit-btn, #message-input"
+            hx-on::after-request="onChatSent()"
+            class="space-y-2.5">
+            <input type="hidden" id="sim-session-id" name="session_id" value="web_user">
+            <input type="hidden" id="sim-clinic-slug" name="clinic_slug" value="{{ clinic_slug }}">
+
+            <div class="flex items-center gap-2">
+              <input
+                id="message-input"
+                type="text"
+                name="message"
+                placeholder="Digite como paciente (ou marque abaixo para enviar como recepcionista)..."
+                required
+                autocomplete="off"
+                class="flex-1 min-h-[44px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3.5 py-2.5 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:opacity-50">
+              <button
+                id="submit-btn"
+                type="submit"
+                class="min-h-[44px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Enviar
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  id="from-me-toggle"
+                  type="checkbox"
+                  name="from_me"
+                  value="true"
+                  class="w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+                <span>Enviar como <strong>Recepcionista da Clínica</strong> (<code class="text-sky-200">fromMe</code>, pausa automática)</span>
+              </label>
+              <span class="text-xs text-slate-400">Clínica simulada: <strong id="sim-clinic-label" class="text-slate-200">{{ clinic_slug }}</strong></span>
+            </div>
+          </form>
+        </div>
       </div>
-
-      <script>
-        function sendQuickMessage(text, isFromMe = false) {
-          const input = document.getElementById('message-input');
-          const fromMeToggle = document.getElementById('from-me-toggle');
-          input.value = text;
-          fromMeToggle.checked = isFromMe;
-          htmx.trigger('#chat-form', 'submit');
-        }
-      </script>
-
-    </div>
+      </div>
+    </section>
 
   </div>
+
+  <script>
+    const ACTIVE_CLIENT_DEFAULT = "{{ active_client }}";
+    const TAB_ORDER = ["operacao", "leads", "sandbox"];
+
+    function switchTab(tabId) {
+      TAB_ORDER.forEach((name) => {
+        const panel = document.getElementById("panel-" + name);
+        const btn = document.getElementById("tab-btn-" + name);
+        const isActive = name === tabId;
+
+        if (isActive) {
+          panel.classList.remove("hidden");
+          btn.setAttribute("aria-selected", "true");
+          btn.classList.remove("bg-slate-900", "text-slate-300", "border", "border-slate-800");
+          btn.classList.add("bg-emerald-700", "text-white");
+        } else {
+          panel.classList.add("hidden");
+          btn.setAttribute("aria-selected", "false");
+          btn.classList.remove("bg-emerald-700", "text-white");
+          btn.classList.add("bg-slate-900", "text-slate-300", "border", "border-slate-800");
+        }
+      });
+
+      if (tabId === "leads") {
+        refreshLeads();
+      }
+    }
+
+    document.addEventListener("keydown", (event) => {
+      const target = event.target;
+      if (target && target.getAttribute("role") === "tab") {
+        const currentIndex = TAB_ORDER.findIndex((t) => "tab-btn-" + t === target.id);
+        if (currentIndex !== -1 && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+          event.preventDefault();
+          const delta = event.key === "ArrowRight" ? 1 : -1;
+          const nextTab = TAB_ORDER[(currentIndex + delta + TAB_ORDER.length) % TAB_ORDER.length];
+          switchTab(nextTab);
+          document.getElementById("tab-btn-" + nextTab).focus();
+        }
+      }
+      if (event.key === "Escape") {
+        hideErrorBanner();
+      }
+    });
+
+    function getFilterValues() {
+      const clinic = document.getElementById("global-clinic-filter").value;
+      const includeSandbox = document.getElementById("global-sandbox-toggle").checked;
+      return {
+        clinic,
+        include_sandbox: includeSandbox ? "true" : "false",
+        status: document.getElementById("conversation-status-input").value || "all",
+      };
+    }
+
+    function updateExportLink() {
+      const filters = getFilterValues();
+      const params = new URLSearchParams();
+      if (filters.clinic) {
+        params.set("clinic", filters.clinic);
+      }
+      params.set("include_sandbox", filters.include_sandbox);
+      document.getElementById("export-csv-link").href = "/leads/export.csv?" + params.toString();
+    }
+
+    function refreshOverview() {
+      const filters = getFilterValues();
+      htmx.ajax("GET", "/dashboard/overview", { target: "#overview-panel", values: filters });
+    }
+
+    function refreshConversations() {
+      const filters = getFilterValues();
+      htmx.ajax("GET", "/dashboard/conversations", { target: "#conversations-list", values: filters });
+    }
+
+    function refreshLeads() {
+      const filters = getFilterValues();
+      htmx.ajax("GET", "/leads", { target: "#leads-container", values: filters });
+    }
+
+    function refreshAllData() {
+      updateExportLink();
+      refreshOverview();
+      refreshConversations();
+      refreshLeads();
+    }
+
+    function onGlobalFilterChange() {
+      const includeSandbox = document.getElementById("global-sandbox-toggle").checked;
+      document.getElementById("global-sandbox-hidden").value = includeSandbox ? "true" : "false";
+      refreshAllData();
+    }
+
+    function setConversationStatus(statusValue) {
+      document.getElementById("conversation-status-input").value = statusValue;
+      document.querySelectorAll(".status-filter-btn").forEach((btn) => {
+        const active = btn.dataset.status === statusValue;
+        if (active) {
+          btn.classList.remove("bg-slate-950", "text-slate-300", "border", "border-slate-800");
+          btn.classList.add("bg-emerald-700", "text-white");
+        } else {
+          btn.classList.remove("bg-emerald-700", "text-white");
+          btn.classList.add("bg-slate-950", "text-slate-300", "border", "border-slate-800");
+        }
+      });
+      refreshConversations();
+    }
+
+    function syncSimulatorClinic(slug) {
+      const sessionId = slug === ACTIVE_CLIENT_DEFAULT ? "web_user" : "web_" + slug;
+      document.getElementById("sim-clinic-slug").value = slug;
+      document.getElementById("reset-clinic-slug").value = slug;
+      document.getElementById("sim-session-id").value = sessionId;
+      document.getElementById("reset-session-id").value = sessionId;
+      document.getElementById("sim-clinic-label").textContent = slug;
+    }
+
+    function sendQuickMessage(text, isFromMe = false) {
+      const input = document.getElementById("message-input");
+      const fromMeToggle = document.getElementById("from-me-toggle");
+      input.value = text;
+      fromMeToggle.checked = isFromMe;
+      htmx.trigger("#chat-form", "submit");
+    }
+
+    function onChatSent() {
+      document.getElementById("message-input").value = "";
+      document.getElementById("from-me-toggle").checked = false;
+      const box = document.getElementById("chat-messages");
+      box.scrollTop = box.scrollHeight;
+      if (document.getElementById("global-sandbox-toggle").checked) {
+        refreshAllData();
+      }
+    }
+
+    function showErrorBanner(msg) {
+      const banner = document.getElementById("htmx-error-banner");
+      document.getElementById("htmx-error-message").textContent = msg;
+      banner.classList.remove("hidden");
+    }
+
+    function hideErrorBanner() {
+      document.getElementById("htmx-error-banner").classList.add("hidden");
+    }
+
+    document.body.addEventListener("htmx:responseError", (evt) => {
+      const status = evt.detail.xhr ? evt.detail.xhr.status : "desconhecido";
+      showErrorBanner("Erro HTTP " + status + " ao atualizar dados do painel. Tente novamente.");
+    });
+
+    document.body.addEventListener("htmx:sendError", () => {
+      showErrorBanner("Não foi possível conectar ao servidor. Verifique se a aplicação está ativa.");
+    });
+
+    document.body.addEventListener("htmx:afterRequest", (evt) => {
+      if (evt.detail.successful) {
+        hideErrorBanner();
+      }
+    });
+
+    updateExportLink();
+  </script>
 </body>
 </html>

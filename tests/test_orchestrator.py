@@ -10,7 +10,7 @@ from app.bot.clinic_config import load_clinic_config
 from app.bot.orchestrator import ConversationOrchestrator
 from app.db.database import Base
 from app.db.models import ConversationModel, LeadModel
-from app.llm.base import MockLLMProvider
+from app.llm.base import LLMProvider, LLMProviderError, MockLLMProvider
 
 
 @pytest.fixture
@@ -220,3 +220,29 @@ def test_full_lead_qualification_acceptance(orchestrator_setup):
     assert lead2.phone_confirmed is True
     assert lead2.desired_service == "Limpeza Dental (Profilaxia)"
     db.close()
+
+
+def test_orchestrator_does_not_duplicate_calls_on_provider_error(orchestrator_setup):
+    """When LLMProvider raises LLMProviderError after fallback, orchestrator must not retry JSON prompt."""
+
+    class _FailingProvider(LLMProvider):
+        def __init__(self):
+            self.calls = 0
+
+        def generate_response(self, system_instruction, messages, response_schema=None):
+            self.calls += 1
+            raise LLMProviderError("503 unavailable", status_code=503, category="transient", retryable=True)
+
+    orchestrator, _ = orchestrator_setup()
+    failing = _FailingProvider()
+    orchestrator.llm_provider = failing
+
+    response = orchestrator.process_message(
+        user_text="Vocês atendem sábado?",
+        session_id="test_provider_error",
+        user_phone="5511966665555",
+    )
+
+    assert failing.calls == 1
+    assert response.handoff is True
+    assert response.handoff_reason == "llm_unavailable"

@@ -13,6 +13,12 @@ services:
         value: gemini
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-4-hydrogen,gemini-3.5-flash-lite,gemini-3.1-flash-lite
+      - key: GEMINI_MAX_RETRIES
+        value: "1"
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "20.0"
       - key: GEMINI_API_KEY
         sync: false
       - key: WEBHOOK_SECRET
