@@ -39,6 +39,7 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
 - [x] **Fase 7: Deploy em Produção na Nuvem**
   - [x] Blueprints e configs (`render.yaml`, `Procfile`, `railway.json`, `Dockerfile`)
   - [x] Normalização `postgresql+psycopg://` e driver `psycopg` v3 para Render
+  - [x] Migração do banco de produção para **Supabase** (Session Pooler IPv4 `aws-2-us-east-1.pooler.supabase.com:5432`) após expiração do PostgreSQL Free de 30 dias no Render
 
 - [x] **Fase 8: Endurecimento e Operação de Agência**
   - [x] Rate limiting em memória (`app/bot/rate_limiter.py`) contra spam/abuso de tokens

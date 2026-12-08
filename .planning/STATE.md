@@ -13,7 +13,7 @@
 * **Repositório GitHub:** `https://github.com/Joao-programador/chatbots` (branch `main`)
 * **URL de Produção (Render):** `https://clinic-whatsapp-bot-rhus.onrender.com`
 * **Healthcheck:** `https://clinic-whatsapp-bot-rhus.onrender.com/health` (`whatsapp_provider: MetaCloudGateway`)
-* **Banco de Dados:** PostgreSQL gerenciado no Render em produção (`SQLite` local em `clinic_bot.db`)
+* **Banco de Dados:** PostgreSQL no **Supabase** em produção (projeto `wcshnhgstlpcxqoaokwd`, `us-east-1`, via **Session Pooler** `aws-2-us-east-1.pooler.supabase.com:5432` configurado no `DATABASE_URL` do Render; `SQLite` local em `clinic_bot.db`)
 * **Clínica Ativa:** `ACTIVE_CLIENT=clinica_exemplo` (`clients/clinica_exemplo.yaml` — *Clínica Sorriso & Estética*)
 * **WhatsApp Oficial (Meta Cloud API v21.0):**
   * **App Meta:** `Bot Clinica` (`2467354040671164`)
@@ -38,6 +38,8 @@
    * Atualizados [`app/config.py`](../app/config.py), [`app/whatsapp/factory.py`](../app/whatsapp/factory.py) e [`app/main.py`](../app/main.py) com rotas `GET /webhook/meta`, `POST /webhook/meta` e `GET /admin/meta-debug`.
    * Validado ponta a ponta no WhatsApp real com número brasileiro (`+55 11 95258-5869`) após resolver: expiração de token temporário (`code=190` -> substituído por Token Permanente de System User), inscrição `POST /{WABA_ID}/subscribed_apps` e bloqueio internacional `130497` (`+1 -> +55`) substituindo o número de teste US pelo chip BR.
    * Suíte expandida com [`tests/test_whatsapp_meta.py`](../tests/test_whatsapp_meta.py) (**101 testes passando**).
+3. **Migração do Banco de Produção para o Supabase (2026-12-08):**
+   * Após a expiração do PostgreSQL gratuito de 30 dias no Render (`clinic-bot-db`, que causava `Exited with status 3` no `init_db()`), o `DATABASE_URL` em produção foi migrado para o **Supabase** usando **Session Pooler IPv4** (`aws-2-us-east-1.pooler.supabase.com:5432`, usuário `postgres.wcshnhgstlpcxqoaokwd`).
 
 ---
 
@@ -48,6 +50,7 @@
 3. **Suporte a Templates Meta (`131047`):** Se um paciente ficar >24h sem interagir, suportar envio de template aprovado para reengajamento ou avisos.
 4. **Painel Admin / Multi-Clínica na Web (`HTMX`):** Exibir métricas da agência, troca/gestão visual de clínicas (`clients/*.yaml`), histórico de conversas e reativação com 1 clique no dashboard `/` (hoje focado no simulador + leads).
 5. **Cold Start no Render Free / Keepalive ou Upgrade:** Em plano gratuito, o Render hiberna após inatividade (atrasando a 1ª requisição ~30–50s); monitorar necessidade de plano Starter ou ping leve se aplicável.
+6. **Pausa por Inatividade no Supabase Free (7 dias):** Projetos gratuitos do Supabase pausam após 7 dias seguidos sem nenhuma consulta ao banco; observar que `/health` não acessa o banco (apenas `/`, `/metrics` e webhooks).
 
 ---
 

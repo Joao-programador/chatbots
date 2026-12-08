@@ -10,7 +10,7 @@
 * **Pilha Tecnológica Estrita (100% Python — Zero Node.js):**
   * **Proibido:** Node.js, `npm`, `npx`, `yarn`, `bun`, React, Next.js, Vue, Svelte, Angular ou qualquer etapa de build JS.
   * **Backend:** Python 3.11+, FastAPI, Uvicorn, Pydantic v2 (`pydantic-settings`), `httpx`, PyYAML.
-  * **Banco de Dados:** SQLAlchemy 2.0+ (`SQLite` local `clinic_bot.db`; `PostgreSQL` em produção no Render com `psycopg[binary]` / `psycopg2-binary`).
+  * **Banco de Dados:** SQLAlchemy 2.0+ (`SQLite` local `clinic_bot.db`; PostgreSQL em produção no **Supabase** configurado via `DATABASE_URL` no Render, com `psycopg[binary]` / `psycopg2-binary`).
   * **IA:** SDK oficial `google-genai` (`GeminiProvider`, com suporte a JSON estruturado via `BotResponse` e transcrição multimodal de áudio).
   * **Frontend / UI:** Templates Jinja2 (`app/templates/index.html`) + **HTMX** + **Tailwind CSS** (CDN, opcionalmente Alpine.js CDN).
   * **Qualidade:** `pytest` (101 testes) e `ruff`.
@@ -83,7 +83,7 @@ Chatbots/
 │   └── ONBOARDING_CHECKLIST.md   # Manual SOP de implantação para novas clínicas
 ├── tests/                        # 101 testes automatizados (unitários, integração, 22 cenários eval)
 ├── .env.example                  # Modelo de variáveis (sem segredos)
-├── render.yaml                   # Blueprint Render (web + postgres)
+├── render.yaml                   # Blueprint Render (em produção, DATABASE_URL sobrescrito para Supabase)
 └── requirements.txt              # Dependências Python
 ```
 
@@ -108,12 +108,15 @@ Chatbots/
 
 ---
 
-## 5. Lições Operacionais da Meta WhatsApp Cloud API
+## 5. Lições Operacionais (Meta Cloud API & Supabase + Render)
 
 * **Tokens:** Tokens temporários da tela inicial expiram rápido (`code=190`); usar sempre **Token Permanente de Usuário do Sistema** (`Administrador` com `whatsapp_business_management` e `whatsapp_business_messaging`).
 * **Assinatura do App na WABA:** Sempre garantir que o app esteja inscrito na WABA (`POST /v21.0/{WABA_ID}/subscribed_apps`), caso contrário eventos podem aparecer no painel da Meta sem disparar POST ao servidor.
 * **Restrição Brasil (`130497`):** Portfólios novos usando o número de teste americano `+1 (555)` sofrem bloqueio `130497` ao responder para `+55`. O uso de um número brasileiro real (`+55 11 95258-5869`) resolveu completamente o bloqueio.
 * **Janela de 24h (`131047`):** Mensagens de texto livre só podem ser enviadas dentro de 24h da última mensagem do cliente para **aquele mesmo número**.
+* **Expiração do Render Free Postgres (30 dias):** O banco gratuito do Render expira após 30 dias, causando loop de crash `Exited with status 3` no `init_db()`. Por isso a produção foi migrada para o **Supabase** (`us-east-1`).
+* **Supabase Session Pooler no Render Free (IPv4 vs IPv6):** A conexão direta do Supabase (`db.<ref>.supabase.co`) usa apenas IPv6 (inacessível no Render Free); usar sempre o **Session Pooler** (`*.pooler.supabase.com:5432`) mantendo o usuário completo com prefixo do projeto (`postgres.<project_ref>`). Evitar Transaction Pooler (`:6543`) com `psycopg` v3 para não conflitar com *prepared statements*.
+* **Senha na `DATABASE_URL`:** Usar senha alfanumérica (sem `@`, `#`, `/`, `%`, `:`) e remover os colchetes `[YOUR-DATABASE-PASSWORD]` ao colar a URI no Render.
 
 ---
 
