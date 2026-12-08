@@ -15,8 +15,8 @@ from app.llm.base import LLMMessage, LLMProvider, LLMProviderError
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_FALLBACK_CHAIN = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+DEFAULT_FALLBACK_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"]
 TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
@@ -116,6 +116,7 @@ class GeminiProvider(LLMProvider):
         model: str = DEFAULT_GEMINI_MODEL,
         fallback_model: str | None = None,
         fallback_models: list[str] | None = None,
+        thinking_level: str | None = "low",
         max_retries: int = 1,
         timeout_seconds: float = 20.0,
         retry_base_delay: float = 0.8,
@@ -135,6 +136,7 @@ class GeminiProvider(LLMProvider):
         )
         self.fallback_models = self.model_chain[1:]
         self.fallback_model = self.fallback_models[0] if self.fallback_models else ""
+        self.thinking_level = (thinking_level or "").strip().lower() or None
         self.max_retries = max(0, max_retries)
         self.timeout_seconds = timeout_seconds
         self.retry_base_delay = max(0.0, retry_base_delay)
@@ -160,13 +162,22 @@ class GeminiProvider(LLMProvider):
         system_instruction: str,
         response_format: dict | None,
     ) -> str:
-        interaction = self.client.interactions.create(
-            model=target_model,
-            input=input_content,
-            system_instruction=system_instruction,
-            response_format=response_format,
-            store=False,
-        )
+        kwargs: dict = {
+            "model": target_model,
+            "input": input_content,
+            "system_instruction": system_instruction,
+            "response_format": response_format,
+            "store": False,
+        }
+        if self.thinking_level:
+            effective_level = (
+                "low"
+                if (self.thinking_level == "minimal" and target_model.startswith("gemini-4-"))
+                else self.thinking_level
+            )
+            kwargs["generation_config"] = {"thinking_level": effective_level}
+
+        interaction = self.client.interactions.create(**kwargs)
         text = (interaction.output_text or "").strip()
         if not text:
             raise ValueError(f"Resposta vazia retornada pelo modelo {target_model}.")

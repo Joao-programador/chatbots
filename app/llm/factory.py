@@ -25,6 +25,7 @@ def get_llm_provider(provider_name: str | None = None) -> LLMProvider:
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
             fallback_models=settings.gemini_fallback_list,
+            thinking_level=settings.gemini_thinking_level,
             max_retries=settings.gemini_max_retries,
             timeout_seconds=settings.gemini_timeout_seconds,
         )

@@ -85,26 +85,28 @@ def test_factory_claude_raises_not_implemented():
 
 
 def test_factory_gemini_passes_distinct_fallback_chain(monkeypatch):
-    """Verify factory wires GEMINI_MODEL + GEMINI_FALLBACK_MODELS without dead self-fallback."""
+    """Verify factory wires gemini-4-hydrogen primary + flash-lite fallbacks + thinking_level."""
     monkeypatch.setattr(settings, "gemini_api_key", "AIzaSyTestFakeKey12345")
-    monkeypatch.setattr(settings, "gemini_model", "gemini-3.5-flash-lite")
+    monkeypatch.setattr(settings, "gemini_model", "gemini-4-hydrogen")
     monkeypatch.setattr(
         settings,
         "gemini_fallback_models",
-        "gemini-4-hydrogen,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-4-hydrogen",
     )
+    monkeypatch.setattr(settings, "gemini_thinking_level", "low")
     monkeypatch.setattr(settings, "gemini_max_retries", 2)
     monkeypatch.setattr(settings, "gemini_timeout_seconds", 15.0)
 
     provider = get_llm_provider("gemini")
     assert isinstance(provider, GeminiProvider)
-    assert provider.model == "gemini-3.5-flash-lite"
+    assert provider.model == "gemini-4-hydrogen"
     assert provider.model_chain == [
-        "gemini-3.5-flash-lite",
         "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
     ]
-    assert provider.fallback_model == "gemini-4-hydrogen"
+    assert provider.fallback_model == "gemini-3.5-flash-lite"
+    assert provider.thinking_level == "low"
     assert provider.max_retries == 2
     assert provider.timeout_seconds == 15.0
 
@@ -270,3 +272,32 @@ def test_gemini_provider_transcribe_audio_uses_primary_and_falls_back():
         "gemini-3.5-flash-lite",
         "gemini-4-hydrogen",
     ]
+
+
+def test_gemini_provider_thinking_level_compatibility():
+    """generation_config sends thinking_level and guards 'minimal' on gemini-4-* models."""
+
+    def handler(kwargs, call_num):
+        return SimpleNamespace(output_text='{"reply": "ok"}')
+
+    fake_client = _FakeGenAIClient(handler)
+    provider = GeminiProvider(
+        api_key="AIzaSyFakeKey",
+        model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.5-flash-lite"],
+        thinking_level="minimal",
+        client=fake_client,
+    )
+    provider.generate_response("sys", [LLMMessage(role="user", content="Oi")])
+    assert fake_client.interactions.calls[0]["generation_config"] == {"thinking_level": "low"}
+
+    fake_client2 = _FakeGenAIClient(handler)
+    provider2 = GeminiProvider(
+        api_key="AIzaSyFakeKey",
+        model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.5-flash-lite"],
+        thinking_level="low",
+        client=fake_client2,
+    )
+    provider2.generate_response("sys", [LLMMessage(role="user", content="Oi")])
+    assert fake_client2.interactions.calls[0]["generation_config"] == {"thinking_level": "low"}

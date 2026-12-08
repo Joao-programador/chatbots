@@ -28,10 +28,14 @@ class Settings(BaseSettings):
     # LLM Settings
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: str = Field(default="", description="Google AI Studio API key")
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-4-hydrogen"
     gemini_fallback_models: str = Field(
-        default="gemini-4-hydrogen,gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+        default="gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-4-hydrogen",
         description="Comma-separated ordered fallback Gemini model IDs",
+    )
+    gemini_thinking_level: str = Field(
+        default="low",
+        description="Thinking level passed via generation_config (low, medium, high)",
     )
     gemini_max_retries: int = Field(
         default=1,
