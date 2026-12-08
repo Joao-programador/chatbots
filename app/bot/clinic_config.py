@@ -2,6 +2,7 @@
 
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 import yaml
@@ -35,6 +36,7 @@ class ClinicInfo(BaseModel):
     business_hours: str
     tone_of_voice: str
     cancellation_policy: str
+    additional_details: str = ""
     payment_methods: list[str] = Field(default_factory=list)
 
 
@@ -113,3 +115,42 @@ def load_clinic_by_slug(slug: str, clients_dir: Path | None = None) -> ClinicCon
         raise FileNotFoundError(f"Configuração de clínica não encontrada para slug: {cleaned_slug}")
 
     return load_clinic_config(candidate)
+
+
+def slugify_clinic_name(name: str) -> str:
+    """Convert an arbitrary clinic name into a safe slug matching VALID_SLUG_RE."""
+    normalized = unicodedata.normalize("NFKD", (name or "").strip())
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", ascii_text).strip("_")
+    return slug[:60] or "clinica"
+
+
+def clinic_record_to_config(record) -> ClinicConfig:
+    """Convert a ClinicModel ORM record into a validated ClinicConfig Pydantic model."""
+    return ClinicConfig(
+        clinic=ClinicInfo(
+            name=record.name,
+            address=record.address,
+            phone=record.phone,
+            notification_phone=record.notification_phone,
+            business_hours=record.business_hours,
+            tone_of_voice=record.tone_of_voice,
+            cancellation_policy=record.cancellation_policy,
+            additional_details=(getattr(record, "additional_details", None) or "").strip(),
+            payment_methods=list(record.payment_methods or []),
+        ),
+        services=[ServiceItem(**svc) for svc in (record.services or [])],
+        prohibited_topics=list(record.prohibited_topics or []),
+    )
+
+
+def serialize_services(services: list[ServiceItem]) -> list[dict]:
+    """Serialize ServiceItem models into JSON-friendly dictionaries."""
+    return [
+        {
+            "name": s.name.strip(),
+            "description": s.description.strip(),
+            "price": float(s.price) if s.price is not None else None,
+        }
+        for s in services
+    ]

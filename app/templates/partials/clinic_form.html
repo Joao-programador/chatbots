@@ -1,0 +1,337 @@
+{% macro popup_field(id, name, label, value, placeholder, required=False, col_span=True, mode='text', min_h='min-h-[48px]', helper='') -%}
+<div class="{% if col_span %}sm:col-span-2 {% endif %}field-group">
+  <div class="flex items-center justify-between gap-2 mb-1.5">
+    <label for="{{ id }}" class="block font-medium text-slate-200">{{ label }}{% if required %} *{% endif %}</label>
+    <button
+      type="button"
+      onclick="openPopupEditorForButton(this)"
+      aria-label="Editar {{ label }} no editor completo"
+      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-emerald-300 text-[11px] font-medium border border-slate-700/80 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+      <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <span>Editar</span>
+    </button>
+  </div>
+  <div
+    role="button"
+    tabindex="0"
+    onclick="openPopupEditorForGroup(this)"
+    onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openPopupEditorForGroup(this); }"
+    aria-label="Abrir editor de {{ label }}"
+    class="wysiwyg-preview wysiwyg-content {{ min_h }} max-h-40 overflow-y-auto w-full bg-slate-900 text-slate-100 rounded-xl px-3.5 py-2.5 border border-slate-700 hover:border-emerald-500/60 cursor-pointer transition-colors focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35 text-sm leading-relaxed">{{ value or placeholder }}</div>
+  <textarea
+    id="{{ id }}"
+    name="{{ name }}"
+    {% if required %}required{% endif %}
+    tabindex="-1"
+    aria-hidden="true"
+    data-popup-editor="true"
+    data-editor-mode="{{ mode }}"
+    data-editor-label="{{ label }}"
+    placeholder="{{ placeholder }}"
+    class="sr-only">{{ value }}</textarea>
+  {% if helper %}
+  <p class="text-[11px] text-slate-400 mt-1.5">{{ helper }}</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+<form
+  id="clinic-editor-form"
+  hx-post="{% if is_new %}/dashboard/clinics{% else %}/dashboard/clinics/{{ form_data.slug }}{% endif %}"
+  hx-target="#clinics-manager-panel"
+  hx-swap="innerHTML"
+  hx-indicator="#clinics-loading"
+  class="bg-slate-950 border border-slate-800 rounded-xl p-4 md:p-5 space-y-5">
+
+  <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+    <div>
+      <h3 class="text-sm font-semibold text-white">
+        {% if is_new %}Cadastrar Nova Clínica{% else %}Editar Clínica: {{ form_data.name }}{% endif %}
+      </h3>
+      <p class="text-[11px] text-slate-400 mt-0.5">
+        Clique em qualquer caixa de texto para abrir o editor formatado em popup.
+      </p>
+    </div>
+    {% if not is_new %}
+    <span class="px-2.5 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono text-slate-300">
+      slug: {{ form_data.slug }}
+    </span>
+    {% endif %}
+  </div>
+
+  {% if form_error %}
+  <div role="alert" class="p-3 rounded-xl bg-rose-950 border border-rose-800 text-xs text-rose-200">
+    {{ form_error }}
+  </div>
+  {% endif %}
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+    <div>
+      <label for="clinic-name-input" class="block font-medium text-slate-200 mb-1.5">Nome oficial da clínica *</label>
+      <input
+        id="clinic-name-input"
+        type="text"
+        name="name"
+        required
+        value="{{ form_data.name }}"
+        placeholder="Ex: Clínica Odonto Vida"
+        class="field-control w-full min-h-[42px] bg-slate-900 text-slate-50 placeholder:text-slate-400 rounded-xl px-3.5 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+    </div>
+
+    <div>
+      <label for="clinic-slug-input" class="block font-medium text-slate-200 mb-1.5">Identificador (slug)</label>
+      <input
+        id="clinic-slug-input"
+        type="text"
+        name="slug"
+        value="{{ form_data.slug }}"
+        {% if not is_new %}readonly{% endif %}
+        placeholder="Gerado automaticamente se vazio"
+        class="field-control w-full min-h-[42px] {% if not is_new %}bg-slate-900/60 text-slate-400 cursor-not-allowed{% else %}bg-slate-900 text-slate-50 hover:border-slate-600{% endif %} font-mono placeholder:text-slate-400 rounded-xl px-3.5 py-2 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+    </div>
+
+    <div>
+      <label for="clinic-phone-input" class="block font-medium text-slate-200 mb-1.5">Telefone público *</label>
+      <input
+        id="clinic-phone-input"
+        type="text"
+        name="phone"
+        required
+        value="{{ form_data.phone }}"
+        placeholder="5511999990000"
+        class="field-control w-full min-h-[42px] bg-slate-900 text-slate-50 placeholder:text-slate-400 rounded-xl px-3.5 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+    </div>
+
+    <div>
+      <label for="clinic-notif-input" class="block font-medium text-slate-200 mb-1.5">Telefone da recepção (alertas) *</label>
+      <input
+        id="clinic-notif-input"
+        type="text"
+        name="notification_phone"
+        required
+        value="{{ form_data.notification_phone }}"
+        placeholder="5511999991111"
+        class="field-control w-full min-h-[42px] bg-slate-900 text-slate-50 placeholder:text-slate-400 rounded-xl px-3.5 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+    </div>
+
+    <div class="sm:col-span-2">
+      <label for="clinic-meta-id-input" class="block font-medium text-slate-200 mb-1.5">
+        Meta Phone Number ID (WhatsApp Oficial, opcional)
+      </label>
+      <input
+        id="clinic-meta-id-input"
+        type="text"
+        name="meta_phone_number_id"
+        value="{{ form_data.meta_phone_number_id or '' }}"
+        placeholder="Ex: 1476345708899398 (copie do Meta Business Suite)"
+        class="field-control w-full min-h-[42px] bg-slate-900 text-slate-50 placeholder:text-slate-400 font-mono rounded-xl px-3.5 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+      <p class="text-[11px] text-slate-400 mt-1.5">
+        Quando preenchido, mensagens recebidas naquele número da Meta respondem automaticamente com esta clínica usando o token global do servidor.
+      </p>
+    </div>
+
+    {{ popup_field(
+      id='clinic-address-input',
+      name='address',
+      label='Endereço completo',
+      value=form_data.address,
+      placeholder='Rua Exemplo, 100 - Bairro, Cidade - UF',
+      required=True,
+      col_span=True,
+      min_h='min-h-[48px]'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-hours-input',
+      name='business_hours',
+      label='Horário de funcionamento',
+      value=form_data.business_hours,
+      placeholder='Segunda a Sexta, das 08h às 19h. Sábado, das 08h às 13h.',
+      required=True,
+      col_span=True,
+      min_h='min-h-[48px]'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-tone-input',
+      name='tone_of_voice',
+      label='Tom de voz do assistente',
+      value=form_data.tone_of_voice,
+      placeholder='Cordial, acolhedor, objetivo e profissional.',
+      required=True,
+      col_span=True,
+      min_h='min-h-[48px]'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-cancel-input',
+      name='cancellation_policy',
+      label='Política de cancelamento',
+      value=form_data.cancellation_policy,
+      placeholder='Avisar com no mínimo 24 horas de antecedência.',
+      required=True,
+      col_span=True,
+      min_h='min-h-[48px]'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-details-input',
+      name='additional_details',
+      label='Detalhes adicionais da clínica (opcional)',
+      value=form_data.additional_details,
+      placeholder='Ex: Convênios aceitos, estacionamento no local, acessibilidade, orientações pré-consulta...',
+      required=False,
+      col_span=True,
+      min_h='min-h-[72px]',
+      helper='Informações extras usadas pela IA para responder dúvidas (convênios, estacionamento, preparos e diferenciais).'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-payments-input',
+      name='payment_methods_text',
+      label='Formas de pagamento (1 por linha)',
+      value=form_data.payment_methods_text,
+      placeholder='Pix\nCartão de crédito em até 6x sem juros',
+      required=False,
+      col_span=False,
+      mode='lines',
+      min_h='min-h-[96px]'
+    ) }}
+
+    {{ popup_field(
+      id='clinic-prohibited-input',
+      name='prohibited_topics_text',
+      label='Tópicos proibidos (1 por linha)',
+      value=form_data.prohibited_topics_text,
+      placeholder='Diagnósticos médicos\nPrescrição de medicamentos',
+      required=False,
+      col_span=False,
+      mode='lines',
+      min_h='min-h-[96px]'
+    ) }}
+  </div>
+
+  <!-- Servicos e Regras de Preco -->
+  <div class="space-y-3 pt-3 border-t border-slate-800">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h4 class="text-xs font-semibold text-white uppercase tracking-wide">Serviços e Preços (Anti-Alucinação)</h4>
+        <p class="text-[11px] text-slate-400 mt-0.5">
+          Marque "Sob avaliação" quando a IA não puder informar valor numérico em R$.
+        </p>
+      </div>
+      <button
+        type="button"
+        onclick="addClinicServiceRow()"
+        class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+        + Adicionar Serviço
+      </button>
+    </div>
+
+    <div id="services-rows" class="space-y-2.5">
+      {% for svc in form_data.services %}
+      <div class="service-row p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Nome do serviço *</label>
+            <input
+              type="text"
+              name="service_name"
+              required
+              value="{{ svc.name }}"
+              placeholder="Ex: Limpeza Dental"
+              class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Regra de preço</label>
+            <select
+              name="service_price_mode"
+              onchange="toggleServicePriceInput(this)"
+              class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+              <option value="fixed" {% if svc.price_mode == "fixed" %}selected{% endif %}>Preço fixo (R$)</option>
+              <option value="eval" {% if svc.price_mode == "eval" %}selected{% endif %}>Sob avaliação (ocultar R$)</option>
+            </select>
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Valor (R$)</label>
+            <input
+              type="text"
+              name="service_price"
+              value="{{ svc.price_str }}"
+              placeholder="180.00"
+              {% if svc.price_mode == "eval" %}readonly{% endif %}
+              class="field-control service-price-input w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 {% if svc.price_mode == 'eval' %}opacity-40{% endif %} rounded-xl px-3 py-2 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-end gap-2.5">
+          <div class="flex-1 field-group">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label class="block text-xs font-medium text-slate-300">Descrição do procedimento *</label>
+              <button
+                type="button"
+                onclick="openPopupEditorForButton(this)"
+                aria-label="Editar Descrição do procedimento"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-emerald-300 text-[11px] font-medium border border-slate-700/80 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Editar</span>
+              </button>
+            </div>
+            <div
+              role="button"
+              tabindex="0"
+              onclick="openPopupEditorForGroup(this)"
+              onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openPopupEditorForGroup(this); }"
+              aria-label="Abrir editor da Descrição do procedimento"
+              class="wysiwyg-preview wysiwyg-content min-h-[46px] max-h-32 overflow-y-auto w-full bg-slate-950 text-slate-100 rounded-xl px-3 py-2 border border-slate-700 hover:border-emerald-500/60 cursor-pointer transition-colors focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35 text-sm leading-relaxed">{{ svc.description or 'Descrição curta do procedimento...' }}</div>
+            <textarea
+              name="service_description"
+              required
+              tabindex="-1"
+              aria-hidden="true"
+              data-popup-editor="true"
+              data-editor-label="Descrição do procedimento"
+              placeholder="Descrição curta do procedimento..."
+              class="sr-only">{{ svc.description }}</textarea>
+          </div>
+          <button
+            type="button"
+            onclick="removeClinicServiceRow(this)"
+            class="min-h-[42px] px-3 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 text-xs font-medium border border-rose-800 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+            Remover
+          </button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Status e Submissao -->
+  <div class="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+    <div class="flex flex-wrap items-center gap-4">
+      <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+        <select
+          name="is_active"
+          class="field-control min-h-[40px] bg-slate-900 text-slate-50 rounded-xl px-3 py-1.5 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+          <option value="true" {% if form_data.is_active %}selected{% endif %}>Clínica Ativa</option>
+          <option value="false" {% if not form_data.is_active %}selected{% endif %}>Clínica Inativa</option>
+        </select>
+      </label>
+
+      <label class="flex items-center gap-2 text-slate-200 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="is_default"
+          value="true"
+          {% if form_data.is_default %}checked{% endif %}
+          class="w-4 h-4 rounded bg-slate-900 border-slate-600 text-emerald-500 cursor-pointer">
+        <span>Clínica padrão</span>
+      </label>
+    </div>
+
+    <button
+      type="submit"
+      class="min-h-[44px] sm:min-h-[42px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+      {% if is_new %}Cadastrar Clínica{% else %}Salvar Alterações{% endif %}
+    </button>
+  </div>
+</form>

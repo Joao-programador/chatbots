@@ -2,12 +2,20 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import case, not_, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.bot.clinic_config import (
+    VALID_SLUG_RE,
+    ClinicConfig,
+    list_available_clinics,
+    load_clinic_by_slug,
+    serialize_services,
+)
 from app.bot.schemas import LeadFields
-from app.db.models import ConversationModel, LeadModel, MessageModel, utc_now
+from app.db.models import ClinicModel, ConversationModel, LeadModel, MessageModel, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -269,9 +277,296 @@ class ChatbotRepository:
         return conv
 
     def list_clinic_names(self) -> list[str]:
-        """Return distinct clinic names stored across conversations."""
-        rows = self.db.query(ConversationModel.clinic_name).distinct().all()
-        return sorted({row[0] for row in rows if row[0]})
+        """Return distinct clinic names stored across clinics and conversations."""
+        conv_rows = self.db.query(ConversationModel.clinic_name).distinct().all()
+        clinic_rows = self.db.query(ClinicModel.name).distinct().all()
+        return sorted({row[0] for row in [*conv_rows, *clinic_rows] if row[0]})
+
+    # =========================================================================
+    # MULTI-CLINIC PERSISTENT CRUD & YAML SEED
+    # =========================================================================
+
+    def sync_yaml_clinics_to_db(
+        self,
+        active_slug: str,
+        default_phone_number_id: str | None = None,
+        clients_dir: Path | None = None,
+    ) -> int:
+        """Seed missing clients/*.yaml configs into the clinics table without overwriting DB edits."""
+        yaml_entries = list_available_clinics(clients_dir=clients_dir)
+        inserted = 0
+        has_default = self.db.query(ClinicModel).filter(ClinicModel.is_default.is_(True)).first() is not None
+        cleaned_default_phone = (default_phone_number_id or "").strip() or None
+
+        for entry in yaml_entries:
+            slug = entry["slug"]
+            existing = self.get_clinic_by_slug(slug)
+            if existing is not None:
+                continue
+
+            cfg = load_clinic_by_slug(slug, clients_dir=clients_dir)
+            assign_default = (slug == active_slug) and not has_default
+            assign_phone = None
+            if slug == active_slug and cleaned_default_phone:
+                phone_in_use = self.get_clinic_by_phone_number_id(cleaned_default_phone)
+                if phone_in_use is None:
+                    assign_phone = cleaned_default_phone
+
+            record = ClinicModel(
+                slug=slug,
+                name=cfg.clinic.name,
+                address=cfg.clinic.address,
+                phone=cfg.clinic.phone,
+                notification_phone=cfg.clinic.notification_phone,
+                business_hours=cfg.clinic.business_hours,
+                tone_of_voice=cfg.clinic.tone_of_voice,
+                cancellation_policy=cfg.clinic.cancellation_policy,
+                additional_details=(cfg.clinic.additional_details or "").strip(),
+                payment_methods=list(cfg.clinic.payment_methods),
+                services=serialize_services(cfg.services),
+                prohibited_topics=list(cfg.prohibited_topics),
+                meta_phone_number_id=assign_phone,
+                is_active=True,
+                is_default=assign_default,
+            )
+            self.db.add(record)
+            if assign_default:
+                has_default = True
+            inserted += 1
+
+        if inserted:
+            self.db.commit()
+
+        # Ensure at least one clinic is marked as default if table is non-empty
+        if not has_default:
+            first_clinic = self.db.query(ClinicModel).order_by(ClinicModel.id.asc()).first()
+            if first_clinic:
+                first_clinic.is_default = True
+                self.db.commit()
+
+        return inserted
+
+    def list_clinics(self, only_active: bool = False) -> list[ClinicModel]:
+        """List persisted clinics ordered by default first, then active, then name."""
+        query = self.db.query(ClinicModel).order_by(
+            ClinicModel.is_default.desc(),
+            ClinicModel.is_active.desc(),
+            ClinicModel.name.asc(),
+        )
+        if only_active:
+            query = query.filter(ClinicModel.is_active.is_(True))
+        return query.all()
+
+    def get_clinic_by_slug(self, slug: str) -> ClinicModel | None:
+        """Fetch a persisted clinic by its unique slug."""
+        cleaned = (slug or "").strip()
+        if not cleaned:
+            return None
+        return self.db.query(ClinicModel).filter(ClinicModel.slug == cleaned).first()
+
+    def get_clinic_by_phone_number_id(self, phone_number_id: str) -> ClinicModel | None:
+        """Fetch an active persisted clinic bound to a Meta Cloud API Phone Number ID."""
+        cleaned = (phone_number_id or "").strip()
+        if not cleaned:
+            return None
+        return (
+            self.db.query(ClinicModel)
+            .filter(
+                ClinicModel.meta_phone_number_id == cleaned,
+                ClinicModel.is_active.is_(True),
+            )
+            .first()
+        )
+
+    def get_default_clinic(self) -> ClinicModel | None:
+        """Return the active default clinic or fallback to the first active/existing clinic."""
+        default = (
+            self.db.query(ClinicModel)
+            .filter(ClinicModel.is_default.is_(True), ClinicModel.is_active.is_(True))
+            .first()
+        )
+        if default:
+            return default
+        active = self.db.query(ClinicModel).filter(ClinicModel.is_active.is_(True)).order_by(ClinicModel.id.asc()).first()
+        if active:
+            return active
+        return self.db.query(ClinicModel).order_by(ClinicModel.id.asc()).first()
+
+    def _validate_clinic_uniqueness(
+        self,
+        slug: str,
+        meta_phone_number_id: str | None,
+        exclude_clinic_id: int | None = None,
+    ) -> str | None:
+        """Validate slug format/uniqueness and optional Meta Phone Number ID uniqueness."""
+        if not VALID_SLUG_RE.match(slug):
+            raise ValueError("O identificador (slug) deve conter apenas letras sem acento, números, '_' ou '-'.")
+
+        slug_query = self.db.query(ClinicModel).filter(ClinicModel.slug == slug)
+        if exclude_clinic_id is not None:
+            slug_query = slug_query.filter(ClinicModel.id != exclude_clinic_id)
+        if slug_query.first():
+            raise ValueError(f"Já existe uma clínica cadastrada com o identificador '{slug}'.")
+
+        cleaned_phone_id = (meta_phone_number_id or "").strip() or None
+        if cleaned_phone_id:
+            phone_query = self.db.query(ClinicModel).filter(ClinicModel.meta_phone_number_id == cleaned_phone_id)
+            if exclude_clinic_id is not None:
+                phone_query = phone_query.filter(ClinicModel.id != exclude_clinic_id)
+            conflict = phone_query.first()
+            if conflict:
+                raise ValueError(
+                    f"O Phone Number ID '{cleaned_phone_id}' já está vinculado à clínica '{conflict.name}'."
+                )
+        return cleaned_phone_id
+
+    def create_clinic(
+        self,
+        slug: str,
+        config: ClinicConfig,
+        meta_phone_number_id: str | None = None,
+        is_active: bool = True,
+        is_default: bool = False,
+    ) -> ClinicModel:
+        """Persist a new clinic configuration in the database."""
+        cleaned_slug = (slug or "").strip()
+        cleaned_phone_id = self._validate_clinic_uniqueness(cleaned_slug, meta_phone_number_id)
+
+        if is_default:
+            self.db.query(ClinicModel).update({ClinicModel.is_default: False})
+            is_active = True
+
+        has_any = self.db.query(ClinicModel).first() is not None
+        record = ClinicModel(
+            slug=cleaned_slug,
+            name=config.clinic.name.strip(),
+            address=config.clinic.address.strip(),
+            phone=config.clinic.phone.strip(),
+            notification_phone=config.clinic.notification_phone.strip(),
+            business_hours=config.clinic.business_hours.strip(),
+            tone_of_voice=config.clinic.tone_of_voice.strip(),
+            cancellation_policy=config.clinic.cancellation_policy.strip(),
+            additional_details=(config.clinic.additional_details or "").strip(),
+            payment_methods=list(config.clinic.payment_methods),
+            services=serialize_services(config.services),
+            prohibited_topics=list(config.prohibited_topics),
+            meta_phone_number_id=cleaned_phone_id,
+            is_active=is_active,
+            is_default=is_default or (not has_any),
+        )
+        self.db.add(record)
+        self.db.commit()
+        self.db.refresh(record)
+        return record
+
+    def update_clinic(
+        self,
+        slug: str,
+        config: ClinicConfig,
+        meta_phone_number_id: str | None = None,
+        is_active: bool | None = None,
+        is_default: bool | None = None,
+    ) -> ClinicModel:
+        """Update an existing clinic configuration in the database."""
+        record = self.get_clinic_by_slug(slug)
+        if not record:
+            raise FileNotFoundError(f"Clínica '{slug}' não encontrada no banco de dados.")
+
+        cleaned_phone_id = self._validate_clinic_uniqueness(
+            record.slug,
+            meta_phone_number_id,
+            exclude_clinic_id=record.id,
+        )
+
+        old_name = record.name
+        new_name = config.clinic.name.strip()
+
+        if is_default:
+            self.db.query(ClinicModel).filter(ClinicModel.id != record.id).update({ClinicModel.is_default: False})
+            record.is_default = True
+            record.is_active = True
+        elif is_active is not None:
+            if not is_active and record.is_default:
+                other_active = (
+                    self.db.query(ClinicModel)
+                    .filter(ClinicModel.id != record.id, ClinicModel.is_active.is_(True))
+                    .first()
+                )
+                if not other_active:
+                    raise ValueError("Não é possível desativar a única clínica ativa.")
+                other_active.is_default = True
+                record.is_default = False
+            record.is_active = is_active
+
+        record.name = new_name
+        record.address = config.clinic.address.strip()
+        record.phone = config.clinic.phone.strip()
+        record.notification_phone = config.clinic.notification_phone.strip()
+        record.business_hours = config.clinic.business_hours.strip()
+        record.tone_of_voice = config.clinic.tone_of_voice.strip()
+        record.cancellation_policy = config.clinic.cancellation_policy.strip()
+        record.additional_details = (config.clinic.additional_details or "").strip()
+        record.payment_methods = list(config.clinic.payment_methods)
+        record.services = serialize_services(config.services)
+        record.prohibited_topics = list(config.prohibited_topics)
+        record.meta_phone_number_id = cleaned_phone_id
+        record.updated_at = utc_now()
+
+        if old_name != new_name:
+            other_same_name = (
+                self.db.query(ClinicModel)
+                .filter(ClinicModel.id != record.id, ClinicModel.name == old_name)
+                .first()
+            )
+            if not other_same_name:
+                self.db.query(ConversationModel).filter(ConversationModel.clinic_name == old_name).update(
+                    {ConversationModel.clinic_name: new_name}
+                )
+                self.db.query(LeadModel).filter(LeadModel.clinic_name == old_name).update(
+                    {LeadModel.clinic_name: new_name}
+                )
+
+        self.db.commit()
+        self.db.refresh(record)
+        return record
+
+    def toggle_clinic_active(self, slug: str) -> ClinicModel:
+        """Toggle active/inactive state of a persisted clinic."""
+        record = self.get_clinic_by_slug(slug)
+        if not record:
+            raise FileNotFoundError(f"Clínica '{slug}' não encontrada no banco de dados.")
+
+        new_state = not record.is_active
+        if not new_state and record.is_default:
+            other_active = (
+                self.db.query(ClinicModel)
+                .filter(ClinicModel.id != record.id, ClinicModel.is_active.is_(True))
+                .first()
+            )
+            if not other_active:
+                raise ValueError("Cadastre ou ative outra clínica antes de desativar a clínica padrão.")
+            other_active.is_default = True
+            record.is_default = False
+
+        record.is_active = new_state
+        record.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(record)
+        return record
+
+    def set_default_clinic(self, slug: str) -> ClinicModel:
+        """Promote a persisted clinic to active default."""
+        record = self.get_clinic_by_slug(slug)
+        if not record:
+            raise FileNotFoundError(f"Clínica '{slug}' não encontrada no banco de dados.")
+
+        self.db.query(ClinicModel).filter(ClinicModel.id != record.id).update({ClinicModel.is_default: False})
+        record.is_default = True
+        record.is_active = True
+        record.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(record)
+        return record
 
     def delete_data_older_than(self, days: int) -> int:
         """LGPD routine: purge conversations and associated messages/leads older than N days."""

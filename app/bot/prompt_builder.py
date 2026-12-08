@@ -40,6 +40,14 @@ def build_system_prompt(
     # Format prohibited topics
     prohibited_list = "\n".join(f"- {topic}" for topic in clinic_config.prohibited_topics)
 
+    # Optional additional clinic context
+    extra_details = (clinic.additional_details or "").strip()
+    additional_details_block = (
+        f"\n### DETALHES ADICIONAIS DA CLÍNICA:\n{extra_details}\n"
+        if extra_details
+        else ""
+    )
+
     # Lead state representation
     lead_state = current_lead or LeadFields()
     if user_phone and not lead_state.phone:
@@ -59,7 +67,7 @@ Seu objetivo é prestar um atendimento acolhedor, rápido e profissional via Wha
 - **Formas de Pagamento:** {payments_formatted}
 - **Política de Cancelamento:** {clinic.cancellation_policy}
 - **Tom de Voz:** {clinic.tone_of_voice}
-
+{additional_details_block}
 ### SERVIÇOS OFERECIDOS:
 {services_formatted}
 

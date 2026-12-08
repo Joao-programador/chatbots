@@ -61,3 +61,8 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
   - [x] Cadeia configurável de fallback Gemini (`GEMINI_FALLBACK_MODELS`, `gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`), áudio com fallback, classificação estruturada de erros HTTP e sem multiplicação de retries
   - [x] Painel operacional HTMX/Tailwind (3 abas: `Operação ao Vivo`, `Leads`, `Clínica & Sandbox`), fila de transbordo, histórico completo, reativação com 1 clique, filtro multi-clínica e isolamento de sessões Sandbox
   - [x] Cobertura de testes expandida (`tests/test_llm_provider.py`, `tests/test_orchestrator.py`, `tests/test_dashboard.py`) + verificação `pytest` / `ruff` / navegador local
+
+- [x] **Fase 11: Gestão Completa de Clínicas pela Tela & Multi-Tenant** *(Concluída e enviada para `main`)*
+  - [x] Persistência de clínicas (`ClinicModel`) no banco (PostgreSQL/Supabase & SQLite) com seed automático idempotente de `clients/*.yaml` e auto-migração de schema (`additional_details`)
+  - [x] Cadastro, edição, ativação/pausa, campo opcional de detalhes adicionais da clínica, serviços dinâmicos e editor popup WYSIWYG (barra em ícones + preview formatado) 100% pela interface HTMX
+  - [x] Roteamento multi-clínica real no `/webhook/meta` por `meta_phone_number_id` usando token permanente global e sessões isoladas por clínica

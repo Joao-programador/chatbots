@@ -1,0 +1,134 @@
+<div class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
+    <div>
+      <h2 class="text-base font-semibold text-white">Clínicas Cadastradas (Banco de Dados)</h2>
+      <p class="text-xs text-slate-300">
+        Crie e edite clínicas, serviços, preços e vínculos Meta direto pela tela. Alterações persistem no banco.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="clinics-loading" class="htmx-indicator text-xs text-emerald-300">Salvando...</span>
+      <button
+        type="button"
+        hx-get="/dashboard/clinics/new"
+        hx-target="#clinic-form-container"
+        hx-swap="innerHTML"
+        hx-indicator="#clinics-loading"
+        class="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        + Nova Clínica
+      </button>
+    </div>
+  </div>
+
+  {% if status_message %}
+  <div role="status" class="p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
+    {{ status_message }}
+  </div>
+  {% endif %}
+
+  {% if error_message %}
+  <div role="alert" class="p-3 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">
+    {{ error_message }}
+  </div>
+  {% endif %}
+
+  {% if clinics %}
+  <ul class="space-y-2.5" role="list">
+    {% for c in clinics %}
+    <li class="p-3.5 rounded-xl bg-slate-950 border {% if selected_slug == c.slug %}border-emerald-600{% else %}border-slate-800{% endif %} space-y-2.5">
+      <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-sm font-semibold text-white">{{ c.name }}</h3>
+            {% if c.is_default %}
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+              Padrão
+            </span>
+            {% endif %}
+            {% if c.is_active %}
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-800 text-emerald-300 border border-slate-700">
+              Ativa
+            </span>
+            {% else %}
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-900 text-slate-400 border border-slate-700">
+              Inativa
+            </span>
+            {% endif %}
+          </div>
+
+          <p class="text-xs text-slate-400">
+            Slug: <span class="font-mono text-slate-200">{{ c.slug }}</span>
+            • {{ c.services | length }} serviço(s)
+            • Recepção: <span class="font-mono text-slate-300">{{ c.notification_phone }}</span>
+          </p>
+
+          <p class="text-xs">
+            {% if c.meta_phone_number_id %}
+            <span class="inline-block px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800 font-mono">
+              Meta Phone ID: {{ c.meta_phone_number_id }}
+            </span>
+            {% else %}
+            <span class="inline-block px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800">
+              Sem número Meta vinculado (usa padrão ou Simulador)
+            </span>
+            {% endif %}
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/70">
+        <button
+          type="button"
+          hx-get="/dashboard/clinics/{{ c.slug }}/edit"
+          hx-target="#clinic-form-container"
+          hx-swap="innerHTML"
+          hx-indicator="#clinics-loading"
+          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Editar
+        </button>
+
+        <button
+          type="button"
+          onclick="selectClinicForSimulator('{{ c.slug }}')"
+          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-sky-200 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Testar no Simulador
+        </button>
+
+        {% if not c.is_default %}
+        <button
+          type="button"
+          hx-post="/dashboard/clinics/{{ c.slug }}/set-default"
+          hx-target="#clinics-manager-panel"
+          hx-swap="innerHTML"
+          hx-indicator="#clinics-loading"
+          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Definir Padrão
+        </button>
+        {% endif %}
+
+        <button
+          type="button"
+          hx-post="/dashboard/clinics/{{ c.slug }}/toggle-active"
+          hx-target="#clinics-manager-panel"
+          hx-swap="innerHTML"
+          hx-indicator="#clinics-loading"
+          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          {% if c.is_active %}Desativar{% else %}Ativar{% endif %}
+        </button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300">
+    Nenhuma clínica cadastrada ainda. Clique em "+ Nova Clínica" para criar a primeira.
+  </div>
+  {% endif %}
+
+  <!-- Formulario de Cadastro / Edicao -->
+  <div id="clinic-form-container" class="pt-2 border-t border-slate-800">
+    {% if form_data %}
+      {% include "partials/clinic_form.html" %}
+    {% endif %}
+  </div>
+</div>

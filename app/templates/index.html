@@ -9,9 +9,126 @@
   <!-- HTMX via CDN -->
   <script src="https://unpkg.com/htmx.org@1.9.11"></script>
   <style>
+    :root {
+      color-scheme: dark;
+    }
+
     .htmx-indicator { display: none !important; }
     .htmx-request .htmx-indicator,
     .htmx-request.htmx-indicator { display: inline-flex !important; }
+
+    /* Barra de rolagem discreta para tema escuro (caixas de texto e paineis) */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #334155 #020617;
+    }
+
+    *::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: #020617;
+      border-radius: 9999px;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background-color: #334155;
+      border-radius: 9999px;
+      border: 2px solid #020617;
+    }
+
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: #475569;
+    }
+
+    *::-webkit-scrollbar-thumb:active {
+      background-color: #10b981;
+    }
+
+    *::-webkit-scrollbar-corner,
+    textarea::-webkit-resizer {
+      background: transparent;
+    }
+
+    .field-control {
+      font-size: 0.875rem;
+      line-height: 1.55;
+      transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    }
+
+    textarea.field-control {
+      resize: vertical;
+      max-height: 14rem;
+      overflow-y: auto;
+    }
+
+    dialog#text-editor-dialog::backdrop {
+      background: rgba(2, 6, 23, 0.8);
+      backdrop-filter: blur(4px);
+    }
+
+    dialog#text-editor-dialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    #editor-dialog-surface {
+      min-height: 15rem;
+      max-height: 52vh;
+      overflow-y: auto;
+      font-size: 0.9375rem;
+      line-height: 1.65;
+      word-break: break-word;
+    }
+
+    #editor-dialog-surface:empty::before {
+      content: attr(data-placeholder);
+      color: #94a3b8;
+      pointer-events: none;
+    }
+
+    .wysiwyg-content strong,
+    .wysiwyg-content b {
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .wysiwyg-content em,
+    .wysiwyg-content i {
+      font-style: italic;
+      color: #e2e8f0;
+    }
+
+    .wysiwyg-content s,
+    .wysiwyg-content del,
+    .wysiwyg-content strike {
+      text-decoration: line-through;
+      color: #94a3b8;
+    }
+
+    .wysiwyg-content ul {
+      list-style-type: disc;
+      padding-left: 1.25rem;
+      margin: 0.25rem 0;
+    }
+
+    .wysiwyg-content ol {
+      list-style-type: decimal;
+      padding-left: 1.25rem;
+      margin: 0.25rem 0;
+    }
+
+    .wysiwyg-content li {
+      margin: 0.125rem 0;
+    }
+
+    .wysiwyg-tool-btn.is-active {
+      background-color: #047857;
+      color: #ffffff;
+      border-color: #34d399;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-emerald-400 selection:text-slate-950">
@@ -41,6 +158,10 @@
             <select
               id="global-clinic-filter"
               name="clinic"
+              hx-get="/dashboard/clinic-options?target=filter"
+              hx-vals='js:{selected: document.getElementById("global-clinic-filter").value}'
+              hx-trigger="clinicsUpdated from:body"
+              hx-swap="innerHTML"
               onchange="onGlobalFilterChange()"
               class="min-h-[44px] sm:min-h-[38px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3 py-1.5 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
               <option value="">Todas as clínicas</option>
@@ -276,61 +397,53 @@
     <!-- ABA 3: Clinica & Sandbox -->
     <section id="panel-sandbox" role="tabpanel" aria-labelledby="tab-btn-sandbox" class="hidden">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <!-- Inspetor de Clinica YAML -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
-          <div>
-            <h2 class="text-base font-semibold text-white">Regras da Clínica (YAML)</h2>
-            <p class="text-xs text-slate-400">Conferência somente leitura dos arquivos versionados em <code>clients/</code>.</p>
-          </div>
-          <span id="clinic-loading" class="htmx-indicator text-xs text-emerald-300">Carregando...</span>
-        </div>
-
-        <div>
-          <label for="inspector-clinic-slug" class="block text-xs font-medium text-slate-300 mb-1.5">Selecionar configuração YAML</label>
-          <select
-            id="inspector-clinic-slug"
-            name="clinic_slug"
-            hx-get="/dashboard/clinic-info"
-            hx-target="#clinic-inspector-panel"
-            hx-indicator="#clinic-loading"
-            onchange="syncSimulatorClinic(this.value)"
-            class="w-full min-h-[44px] sm:min-h-[38px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3 py-2 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-            {% for item in available_clinics %}
-            <option value="{{ item.slug }}" {% if item.slug == clinic_slug %}selected{% endif %}>
-              {{ item.name }} (clients/{{ item.slug }}.yaml){% if item.is_active %} [Ativa no WhatsApp]{% endif %}
-            </option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div id="clinic-inspector-panel">
-          {% include "partials/clinic_inspector.html" %}
-        </div>
+      <!-- Gerenciador de Clinicas (CRUD completo no banco) -->
+      <div id="clinics-manager-panel" class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5">
+        {% include "partials/clinics_manager.html" %}
       </div>
 
       <!-- Simulador Isolado -->
-      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-[660px] overflow-hidden">
-        <div class="bg-slate-800 border-b border-slate-700 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold text-white">Simulador Sandbox (Sem envio ao WhatsApp real)</h2>
-            <p class="text-xs text-slate-300">
-              Testa prompts, preços e transbordo usando sessões isoladas (<code class="text-amber-200">web_user</code>).
-              <span id="header-typing" class="htmx-indicator text-emerald-300 font-semibold ml-1">Processando...</span>
-            </p>
+      <div class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-[700px] overflow-hidden">
+        <div class="bg-slate-800 border-b border-slate-700 px-4 py-3.5 space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Simulador Sandbox (Sem envio ao WhatsApp real)</h2>
+              <p class="text-xs text-slate-300">
+                Testa prompts, preços e transbordo usando sessões isoladas (<code class="text-amber-200">web_user</code>).
+                <span id="header-typing" class="htmx-indicator text-emerald-300 font-semibold ml-1">Processando...</span>
+              </p>
+            </div>
+            <form
+              hx-post="/chat/reset"
+              hx-target="#chat-messages"
+              hx-swap="innerHTML">
+              <input type="hidden" id="reset-session-id" name="session_id" value="web_user">
+              <input type="hidden" id="reset-clinic-slug" name="clinic_slug" value="{{ clinic_slug }}">
+              <button
+                type="submit"
+                class="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 bg-slate-950 hover:bg-slate-900 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                Reiniciar Chat
+              </button>
+            </form>
           </div>
-          <form
-            hx-post="/chat/reset"
-            hx-target="#chat-messages"
-            hx-swap="innerHTML">
-            <input type="hidden" id="reset-session-id" name="session_id" value="web_user">
-            <input type="hidden" id="reset-clinic-slug" name="clinic_slug" value="{{ clinic_slug }}">
-            <button
-              type="submit"
-              class="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 bg-slate-950 hover:bg-slate-900 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-              Reiniciar Chat
-            </button>
-          </form>
+
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+            <label for="sim-clinic-selector" class="text-xs font-medium text-slate-200 shrink-0">Clínica no Simulador:</label>
+            <select
+              id="sim-clinic-selector"
+              hx-get="/dashboard/clinic-options?target=sim"
+              hx-vals='js:{selected: document.getElementById("sim-clinic-selector").value}'
+              hx-trigger="clinicsUpdated from:body"
+              hx-swap="innerHTML"
+              onchange="syncSimulatorClinic(this.value)"
+              class="flex-1 min-h-[38px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3 py-1.5 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              {% for item in available_clinics %}
+              <option value="{{ item.slug }}" {% if item.slug == clinic_slug %}selected{% endif %}>
+                {{ item.name }} ({{ item.slug }}){% if item.is_default %} [Padrão]{% endif %}{% if not item.is_active %} [Inativa]{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
 
         <div id="chat-messages" class="flex-1 p-4 overflow-y-auto space-y-2 bg-slate-950">
@@ -398,19 +511,21 @@
             <input type="hidden" id="sim-session-id" name="session_id" value="web_user">
             <input type="hidden" id="sim-clinic-slug" name="clinic_slug" value="{{ clinic_slug }}">
 
-            <div class="flex items-center gap-2">
-              <input
+            <div class="flex items-end gap-2">
+              <textarea
                 id="message-input"
-                type="text"
                 name="message"
-                placeholder="Digite como paciente (ou marque abaixo para enviar como recepcionista)..."
+                rows="1"
+                placeholder="Digite como paciente (Enter envia, Shift+Enter quebra linha)..."
                 required
                 autocomplete="off"
-                class="flex-1 min-h-[44px] bg-slate-950 text-slate-100 text-xs rounded-lg px-3.5 py-2.5 border border-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 disabled:opacity-50">
+                oninput="autoResizeTextarea(this)"
+                onkeydown="handleChatKeydown(event)"
+                class="field-control flex-1 min-h-[46px] max-h-36 bg-slate-950 text-slate-50 placeholder:text-slate-400 rounded-xl px-3.5 py-2.5 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35 disabled:opacity-50"></textarea>
               <button
                 id="submit-btn"
                 type="submit"
-                class="min-h-[44px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                class="min-h-[46px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                 Enviar
               </button>
             </div>
@@ -434,6 +549,183 @@
     </section>
 
   </div>
+
+  <!-- Modal/Popup Editor WYSIWYG para Campos da Clinica -->
+  <dialog
+    id="text-editor-dialog"
+    aria-labelledby="editor-dialog-title"
+    class="m-auto w-[min(94vw,44rem)] max-h-[88vh] rounded-2xl bg-slate-900 border border-slate-700 text-slate-100 p-0 shadow-2xl overflow-hidden">
+    <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h3 id="editor-dialog-title" class="text-sm font-semibold text-white truncate">Editar campo</h3>
+        <p id="editor-dialog-hint" class="text-[11px] text-slate-400">Edição visual formatada</p>
+      </div>
+      <button
+        type="button"
+        onclick="closeTextEditorModal()"
+        aria-label="Fechar editor"
+        title="Fechar (Esc)"
+        class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+
+    <div
+      role="toolbar"
+      aria-label="Ferramentas de formatação de texto"
+      class="px-3 py-2 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('undo')"
+          aria-label="Desfazer"
+          title="Desfazer (Ctrl+Z)"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+        </button>
+        <button
+          type="button"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('redo')"
+          aria-label="Refazer"
+          title="Refazer (Ctrl+Y)"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>
+        </button>
+
+        <span class="h-4 w-px bg-slate-800 mx-1" aria-hidden="true"></span>
+
+        <button
+          type="button"
+          data-fmt-cmd="bold"
+          aria-pressed="false"
+          aria-label="Negrito"
+          title="Negrito (Ctrl+B)"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('bold')"
+          class="wysiwyg-tool-btn w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-bold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          B
+        </button>
+        <button
+          type="button"
+          data-fmt-cmd="italic"
+          aria-pressed="false"
+          aria-label="Itálico"
+          title="Itálico (Ctrl+I)"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('italic')"
+          class="wysiwyg-tool-btn w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm italic font-serif border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          I
+        </button>
+        <button
+          type="button"
+          data-fmt-cmd="strikeThrough"
+          aria-pressed="false"
+          aria-label="Tachado"
+          title="Tachado"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('strikeThrough')"
+          class="wysiwyg-tool-btn w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm line-through border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          S
+        </button>
+
+        <span class="h-4 w-px bg-slate-800 mx-1" aria-hidden="true"></span>
+
+        <button
+          type="button"
+          data-fmt-cmd="insertUnorderedList"
+          aria-pressed="false"
+          aria-label="Lista com marcadores"
+          title="Lista com marcadores"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('insertUnorderedList')"
+          class="wysiwyg-tool-btn w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+        </button>
+        <button
+          type="button"
+          data-fmt-cmd="insertOrderedList"
+          aria-pressed="false"
+          aria-label="Lista numerada"
+          title="Lista numerada"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('insertOrderedList')"
+          class="wysiwyg-tool-btn w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Limpar formatação"
+          title="Remover formatação da seleção"
+          onmousedown="event.preventDefault()"
+          onclick="execEditorCommand('removeFormat')"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/><path d="m20 20-4-4"/><path d="m16 20 4-4"/></svg>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <button
+          id="editor-restore-btn"
+          type="button"
+          onmousedown="event.preventDefault()"
+          onclick="editorRestoreInitial()"
+          aria-label="Restaurar texto original"
+          title="Restaurar texto original"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-amber-200 border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+        <button
+          type="button"
+          onmousedown="event.preventDefault()"
+          onclick="editorClearText()"
+          aria-label="Limpar todo o texto"
+          title="Limpar todo o texto"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-200 border border-slate-700 hover:border-rose-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="p-4 flex-1 min-h-0 flex flex-col bg-slate-950/70">
+      <div
+        id="editor-dialog-surface"
+        contenteditable="true"
+        role="textbox"
+        aria-multiline="true"
+        aria-labelledby="editor-dialog-title"
+        data-placeholder="Digite aqui..."
+        oninput="onEditorSurfaceInput()"
+        onkeyup="updateFormatToolbarState()"
+        onmouseup="updateFormatToolbarState()"
+        onkeydown="handlePopupEditorKeydown(event)"
+        class="wysiwyg-content w-full flex-1 bg-slate-950 text-slate-100 rounded-xl p-4 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35"></div>
+    </div>
+
+    <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span id="editor-dialog-stats" class="text-slate-300 font-mono">0 caracteres • 0 linhas</span>
+        <span id="editor-dialog-dirty-hint" class="hidden text-amber-200 font-medium">Alterações pendentes</span>
+        <span class="text-[11px] text-slate-400">Ctrl+Enter aplica • Esc cancela</span>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onclick="closeTextEditorModal()"
+          class="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Cancelar
+        </button>
+        <button
+          id="editor-apply-btn"
+          type="button"
+          onclick="applyTextEditorModal()"
+          class="min-h-[40px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Aplicar no campo
+        </button>
+      </div>
+    </div>
+  </dialog>
 
   <script>
     const ACTIVE_CLIENT_DEFAULT = "{{ active_client }}";
@@ -460,6 +752,34 @@
 
       if (tabId === "leads") {
         refreshLeads();
+      }
+      if (tabId === "sandbox") {
+        initAutoResizeTextareas(document.getElementById("panel-sandbox"));
+        syncAllWysiwygPreviews(document.getElementById("panel-sandbox"));
+      }
+    }
+
+    function autoResizeTextarea(el) {
+      if (!el) {
+        return;
+      }
+      el.style.height = "auto";
+      if (el.scrollHeight > 0) {
+        el.style.height = Math.min(el.scrollHeight + 2, 224) + "px";
+      }
+    }
+
+    function initAutoResizeTextareas(root = document) {
+      root.querySelectorAll("textarea.auto-grow").forEach((ta) => autoResizeTextarea(ta));
+    }
+
+    function handleChatKeydown(event) {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        const form = document.getElementById("chat-form");
+        if (form && event.target.value.trim()) {
+          htmx.trigger(form, "submit");
+        }
       }
     }
 
@@ -544,6 +864,9 @@
     }
 
     function syncSimulatorClinic(slug) {
+      if (!slug) {
+        return;
+      }
       const sessionId = slug === ACTIVE_CLIENT_DEFAULT ? "web_user" : "web_" + slug;
       document.getElementById("sim-clinic-slug").value = slug;
       document.getElementById("reset-clinic-slug").value = slug;
@@ -552,16 +875,109 @@
       document.getElementById("sim-clinic-label").textContent = slug;
     }
 
+    function selectClinicForSimulator(slug) {
+      const selector = document.getElementById("sim-clinic-selector");
+      if (selector) {
+        selector.value = slug;
+      }
+      syncSimulatorClinic(slug);
+      document.getElementById("message-input").focus();
+    }
+
+    function toggleServicePriceInput(selectEl) {
+      const row = selectEl.closest(".service-row");
+      const priceInput = row.querySelector(".service-price-input");
+      if (selectEl.value === "eval") {
+        priceInput.readOnly = true;
+        priceInput.value = "";
+        priceInput.classList.add("opacity-40");
+      } else {
+        priceInput.readOnly = false;
+        priceInput.classList.remove("opacity-40");
+      }
+    }
+
+    function addClinicServiceRow() {
+      const container = document.getElementById("services-rows");
+      const wrapper = document.createElement("div");
+      wrapper.className = "service-row p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5 text-xs";
+      wrapper.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Nome do serviço *</label>
+            <input type="text" name="service_name" required placeholder="Ex: Limpeza Dental"
+              class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Regra de preço</label>
+            <select name="service_price_mode" onchange="toggleServicePriceInput(this)"
+              class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+              <option value="fixed">Preço fixo (R$)</option>
+              <option value="eval" selected>Sob avaliação (ocultar R$)</option>
+            </select>
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Valor (R$)</label>
+            <input type="text" name="service_price" readonly placeholder="180.00"
+              class="field-control service-price-input w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 opacity-40 rounded-xl px-3 py-2 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-end gap-2.5">
+          <div class="flex-1 field-group">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label class="block text-xs font-medium text-slate-300">Descrição do procedimento *</label>
+              <button type="button" onclick="openPopupEditorForButton(this)"
+                aria-label="Editar Descrição do procedimento"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-emerald-300 text-[11px] font-medium border border-slate-700/80 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Editar</span>
+              </button>
+            </div>
+            <div role="button" tabindex="0" onclick="openPopupEditorForGroup(this)"
+              onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openPopupEditorForGroup(this); }"
+              aria-label="Abrir editor da Descrição do procedimento"
+              class="wysiwyg-preview wysiwyg-content min-h-[46px] max-h-32 overflow-y-auto w-full bg-slate-950 text-slate-100 rounded-xl px-3 py-2 border border-slate-700 hover:border-emerald-500/60 cursor-pointer transition-colors focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35 text-sm leading-relaxed">Descrição curta do procedimento...</div>
+            <textarea name="service_description" required tabindex="-1" aria-hidden="true" data-popup-editor="true" data-editor-label="Descrição do procedimento" placeholder="Descrição curta do procedimento..." class="sr-only"></textarea>
+          </div>
+          <button type="button" onclick="removeClinicServiceRow(this)"
+            class="min-h-[42px] px-3 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 text-rose-200 text-xs font-medium border border-rose-800 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+            Remover
+          </button>
+        </div>
+      `;
+      container.appendChild(wrapper);
+      syncAllWysiwygPreviews(wrapper);
+    }
+
+    function removeClinicServiceRow(btn) {
+      const container = document.getElementById("services-rows");
+      const rows = container.querySelectorAll(".service-row");
+      const row = btn.closest(".service-row");
+      if (rows.length > 1) {
+        row.remove();
+      } else {
+        row.querySelectorAll("input[type='text'], textarea").forEach((inp) => {
+          inp.value = "";
+          if (inp.tagName === "TEXTAREA") {
+            syncPreviewForTextarea(inp);
+          }
+        });
+      }
+    }
+
     function sendQuickMessage(text, isFromMe = false) {
       const input = document.getElementById("message-input");
       const fromMeToggle = document.getElementById("from-me-toggle");
       input.value = text;
+      autoResizeTextarea(input);
       fromMeToggle.checked = isFromMe;
       htmx.trigger("#chat-form", "submit");
     }
 
     function onChatSent() {
-      document.getElementById("message-input").value = "";
+      const input = document.getElementById("message-input");
+      input.value = "";
+      input.style.height = "auto";
       document.getElementById("from-me-toggle").checked = false;
       const box = document.getElementById("chat-messages");
       box.scrollTop = box.scrollHeight;
@@ -580,8 +996,18 @@
       document.getElementById("htmx-error-banner").classList.add("hidden");
     }
 
+    document.body.addEventListener("htmx:beforeSwap", (evt) => {
+      if (evt.detail.xhr && evt.detail.xhr.status === 422) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+
     document.body.addEventListener("htmx:responseError", (evt) => {
       const status = evt.detail.xhr ? evt.detail.xhr.status : "desconhecido";
+      if (status === 422) {
+        return;
+      }
       showErrorBanner("Erro HTTP " + status + " ao atualizar dados do painel. Tente novamente.");
     });
 
@@ -589,10 +1015,533 @@
       showErrorBanner("Não foi possível conectar ao servidor. Verifique se a aplicação está ativa.");
     });
 
+    let activePopupTarget = null;
+    let editorInitialValue = "";
+
+    function getPopupDialog() {
+      return document.getElementById("text-editor-dialog");
+    }
+
+    function getPopupSurface() {
+      return document.getElementById("editor-dialog-surface");
+    }
+
+    function escapeHtml(raw) {
+      return (raw || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatInlineMarkupSafe(rawLine) {
+      let html = escapeHtml(rawLine);
+      html = html.replace(/\*([^\n*]+?)\*/g, (m, inner) => (inner.trim() ? "<strong>" + inner + "</strong>" : m));
+      html = html.replace(
+        /(^|[\s(])_([^\n_]+?)_(?=$|[\s.,;:!?)\]])/g,
+        (m, lead, inner) => (inner.trim() ? lead + "<em>" + inner + "</em>" : m)
+      );
+      html = html.replace(/~([^\n~]+?)~/g, (m, inner) => (inner.trim() ? "<s>" + inner + "</s>" : m));
+      return html;
+    }
+
+    function markupToSafeHtml(rawText) {
+      const normalized = (rawText || "").replace(/\r\n/g, "\n");
+      if (!normalized.trim()) {
+        return "";
+      }
+
+      const lines = normalized.split("\n");
+      const chunks = [];
+      let listType = null;
+      let listItems = [];
+
+      function flushList() {
+        if (!listType) {
+          return;
+        }
+        chunks.push("<" + listType + ">" + listItems.join("") + "</" + listType + ">");
+        listType = null;
+        listItems = [];
+      }
+
+      lines.forEach((line) => {
+        const bulletMatch = line.match(/^\s*(?:•|-|\*)\s+(.+)$/);
+        const orderedMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+
+        if (bulletMatch) {
+          if (listType && listType !== "ul") {
+            flushList();
+          }
+          listType = "ul";
+          listItems.push("<li>" + formatInlineMarkupSafe(bulletMatch[1]) + "</li>");
+          return;
+        }
+
+        if (orderedMatch) {
+          if (listType && listType !== "ol") {
+            flushList();
+          }
+          listType = "ol";
+          listItems.push("<li>" + formatInlineMarkupSafe(orderedMatch[1]) + "</li>");
+          return;
+        }
+
+        flushList();
+        if (line.trim() === "") {
+          chunks.push("<div><br></div>");
+        } else {
+          chunks.push("<div>" + formatInlineMarkupSafe(line) + "</div>");
+        }
+      });
+
+      flushList();
+      return chunks.join("");
+    }
+
+    function wrapInlineMarker(text, marker) {
+      if (!text || !text.trim()) {
+        return text;
+      }
+      return text
+        .split("\n")
+        .map((part) => {
+          if (!part.trim()) {
+            return part;
+          }
+          const lead = part.match(/^\s*/)[0];
+          const trail = part.match(/\s*$/)[0];
+          const core = part.slice(lead.length, part.length - trail.length);
+          return lead + marker + core + marker + trail;
+        })
+        .join("\n");
+    }
+
+    function serializeInlineNodes(node) {
+      let out = "";
+      node.childNodes.forEach((child) => {
+        if (child.nodeType === Node.TEXT_NODE) {
+          out += child.nodeValue.replace(/\u00a0/g, " ");
+          return;
+        }
+        if (child.nodeType !== Node.ELEMENT_NODE) {
+          return;
+        }
+        const tag = child.tagName.toUpperCase();
+        if (tag === "BR") {
+          out += "\n";
+          return;
+        }
+        const inner = serializeInlineNodes(child);
+        if (tag === "B" || tag === "STRONG") {
+          out += wrapInlineMarker(inner, "*");
+        } else if (tag === "I" || tag === "EM") {
+          out += wrapInlineMarker(inner, "_");
+        } else if (tag === "S" || tag === "DEL" || tag === "STRIKE") {
+          out += wrapInlineMarker(inner, "~");
+        } else {
+          const weight = (child.style && child.style.fontWeight) || "";
+          const fontStyle = (child.style && child.style.fontStyle) || "";
+          const deco = (child.style && child.style.textDecoration) || "";
+          let formatted = inner;
+          if (weight === "bold" || Number(weight) >= 600) {
+            formatted = wrapInlineMarker(formatted, "*");
+          }
+          if (fontStyle === "italic") {
+            formatted = wrapInlineMarker(formatted, "_");
+          }
+          if (deco.includes("line-through")) {
+            formatted = wrapInlineMarker(formatted, "~");
+          }
+          out += formatted;
+        }
+      });
+      return out;
+    }
+
+    function serializeBlockChildren(container, linesOut) {
+      let inlineBuf = "";
+
+      function flushInlineBuf() {
+        if (inlineBuf !== "") {
+          inlineBuf.replace(/\n+$/, "").split("\n").forEach((part) => linesOut.push(part));
+          inlineBuf = "";
+        }
+      }
+
+      container.childNodes.forEach((child) => {
+        if (child.nodeType === Node.TEXT_NODE) {
+          inlineBuf += child.nodeValue.replace(/\u00a0/g, " ");
+          return;
+        }
+        if (child.nodeType !== Node.ELEMENT_NODE) {
+          return;
+        }
+        const tag = child.tagName.toUpperCase();
+        if (tag === "BR") {
+          inlineBuf += "\n";
+          return;
+        }
+        if (tag === "UL") {
+          flushInlineBuf();
+          child.querySelectorAll(":scope > li").forEach((li) => {
+            const text = serializeInlineNodes(li).replace(/\n+/g, " ").trim();
+            if (text) {
+              linesOut.push("• " + text);
+            }
+          });
+          return;
+        }
+        if (tag === "OL") {
+          flushInlineBuf();
+          let idx = 1;
+          child.querySelectorAll(":scope > li").forEach((li) => {
+            const text = serializeInlineNodes(li).replace(/\n+/g, " ").trim();
+            if (text) {
+              linesOut.push(idx + ". " + text);
+              idx += 1;
+            }
+          });
+          return;
+        }
+        if (tag === "DIV" || tag === "P" || tag === "LI" || /^H[1-6]$/.test(tag)) {
+          flushInlineBuf();
+          const hasBlockChild = Array.from(child.children).some((el) =>
+            ["DIV", "P", "UL", "OL"].includes(el.tagName.toUpperCase())
+          );
+          if (hasBlockChild) {
+            serializeBlockChildren(child, linesOut);
+          } else {
+            const text = serializeInlineNodes(child).replace(/\n+$/, "");
+            linesOut.push(text);
+          }
+          return;
+        }
+
+        const inlineWrap = document.createElement("span");
+        inlineWrap.appendChild(child.cloneNode(true));
+        inlineBuf += serializeInlineNodes(inlineWrap);
+      });
+
+      flushInlineBuf();
+    }
+
+    function serializeSurfaceToMarkup(root) {
+      if (!root) {
+        return "";
+      }
+      const lines = [];
+      serializeBlockChildren(root, lines);
+      while (lines.length && lines[0] === "") {
+        lines.shift();
+      }
+      while (lines.length && lines[lines.length - 1] === "") {
+        lines.pop();
+      }
+      return lines.join("\n").replace(/\u00a0/g, " ").trim();
+    }
+
+    function syncPreviewForTextarea(ta) {
+      if (!ta) {
+        return;
+      }
+      const group = ta.closest(".field-group");
+      const preview = group ? group.querySelector(".wysiwyg-preview") : null;
+      if (!preview) {
+        return;
+      }
+      const raw = (ta.value || "").trim();
+      if (raw) {
+        preview.innerHTML = markupToSafeHtml(raw);
+        preview.classList.remove("text-slate-400");
+        preview.classList.add("text-slate-100");
+      } else {
+        preview.textContent = ta.placeholder || "Clique para editar...";
+        preview.classList.remove("text-slate-100");
+        preview.classList.add("text-slate-400");
+      }
+    }
+
+    function syncAllWysiwygPreviews(root = document) {
+      root.querySelectorAll("textarea[data-popup-editor='true']").forEach((ta) => {
+        syncPreviewForTextarea(ta);
+      });
+    }
+
+    function updatePopupEditorUI() {
+      const surface = getPopupSurface();
+      if (!surface) {
+        return;
+      }
+      const markup = serializeSurfaceToMarkup(surface);
+      const chars = markup.length;
+      const lines = markup ? markup.split("\n").length : 0;
+      document.getElementById("editor-dialog-stats").textContent =
+        chars + (chars === 1 ? " caractere" : " caracteres") + " • " + lines + (lines === 1 ? " linha" : " linhas");
+
+      const isDirty = markup !== editorInitialValue.trim();
+      document.getElementById("editor-restore-btn").disabled = !isDirty;
+      const dirtyHint = document.getElementById("editor-dialog-dirty-hint");
+      if (isDirty) {
+        dirtyHint.textContent = "Alterações pendentes";
+        dirtyHint.classList.remove("hidden");
+      } else {
+        dirtyHint.classList.add("hidden");
+      }
+    }
+
+    function updateFormatToolbarState() {
+      const surface = getPopupSurface();
+      const dialog = getPopupDialog();
+      if (!surface || !dialog || !dialog.open) {
+        return;
+      }
+      document.querySelectorAll("[data-fmt-cmd]").forEach((btn) => {
+        const cmd = btn.getAttribute("data-fmt-cmd");
+        let active = false;
+        try {
+          active = document.queryCommandState(cmd);
+        } catch (err) {
+          active = false;
+        }
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        btn.classList.toggle("is-active", active);
+      });
+    }
+
+    function setSurfaceFromMarkup(markup) {
+      const surface = getPopupSurface();
+      if (!surface) {
+        return;
+      }
+      surface.innerHTML = markupToSafeHtml(markup);
+      if (surface.textContent.trim() === "") {
+        surface.innerHTML = "";
+      }
+    }
+
+    function placeCaretAtEnd(el) {
+      if (!el) {
+        return;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection();
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
+
+    function openPopupEditorForButton(btn) {
+      const group = btn.closest(".field-group");
+      const ta = group ? group.querySelector("textarea[data-popup-editor='true']") : null;
+      if (ta) {
+        openTextEditorModal(ta);
+      }
+    }
+
+    function openPopupEditorForGroup(triggerEl) {
+      const group = triggerEl.closest(".field-group");
+      const ta = group ? group.querySelector("textarea[data-popup-editor='true']") : null;
+      if (ta) {
+        openTextEditorModal(ta);
+      }
+    }
+
+    function openTextEditorModal(targetTextarea) {
+      const dialog = getPopupDialog();
+      const surface = getPopupSurface();
+      if (!dialog || !surface || !targetTextarea || dialog.open) {
+        return;
+      }
+
+      activePopupTarget = targetTextarea;
+      editorInitialValue = targetTextarea.value || "";
+
+      const label = targetTextarea.dataset.editorLabel || "Editar texto";
+      const mode = targetTextarea.dataset.editorMode || "text";
+      document.getElementById("editor-dialog-title").textContent = label;
+      document.getElementById("editor-dialog-hint").textContent =
+        mode === "lines"
+          ? "Modo lista: informe 1 item por linha"
+          : "Formate em negrito, itálico ou listas com visualização real";
+
+      surface.setAttribute("data-placeholder", targetTextarea.placeholder || "Digite aqui...");
+      setSurfaceFromMarkup(editorInitialValue);
+      updatePopupEditorUI();
+
+      dialog.showModal();
+      surface.focus();
+      placeCaretAtEnd(surface);
+      updateFormatToolbarState();
+    }
+
+    function closeTextEditorModal() {
+      const dialog = getPopupDialog();
+      if (dialog && dialog.open) {
+        dialog.close();
+      }
+      if (activePopupTarget && document.body.contains(activePopupTarget)) {
+        const group = activePopupTarget.closest(".field-group");
+        const preview = group ? group.querySelector(".wysiwyg-preview") : null;
+        if (preview) {
+          preview.focus();
+        }
+      }
+      activePopupTarget = null;
+    }
+
+    function applyTextEditorModal() {
+      const surface = getPopupSurface();
+      if (activePopupTarget && surface) {
+        activePopupTarget.value = serializeSurfaceToMarkup(surface);
+        syncPreviewForTextarea(activePopupTarget);
+        activePopupTarget.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      closeTextEditorModal();
+    }
+
+    function onEditorSurfaceInput() {
+      const surface = getPopupSurface();
+      if (surface && surface.textContent.trim() === "" && !surface.querySelector("li")) {
+        surface.innerHTML = "";
+      }
+      updatePopupEditorUI();
+      updateFormatToolbarState();
+    }
+
+    function execEditorCommand(command) {
+      const surface = getPopupSurface();
+      if (!surface) {
+        return;
+      }
+      surface.focus({ preventScroll: true });
+      try {
+        document.execCommand(command, false, null);
+      } catch (err) {
+        return;
+      }
+      onEditorSurfaceInput();
+    }
+
+    function replaceSurfaceWithUndo(markup) {
+      const surface = getPopupSurface();
+      if (!surface) {
+        return;
+      }
+      surface.focus({ preventScroll: true });
+      const html = markupToSafeHtml(markup);
+      try {
+        document.execCommand("selectAll", false, null);
+        if (html) {
+          document.execCommand("insertHTML", false, html);
+        } else {
+          document.execCommand("delete", false, null);
+        }
+      } catch (err) {
+        surface.innerHTML = html;
+      }
+      onEditorSurfaceInput();
+    }
+
+    function editorRestoreInitial() {
+      replaceSurfaceWithUndo(editorInitialValue);
+      placeCaretAtEnd(getPopupSurface());
+    }
+
+    function editorClearText() {
+      replaceSurfaceWithUndo("");
+    }
+
+    function handlePopupEditorKeydown(event) {
+      const hasMod = event.ctrlKey || event.metaKey;
+      if (hasMod && event.key === "Enter") {
+        event.preventDefault();
+        applyTextEditorModal();
+        return;
+      }
+      if (hasMod && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        execEditorCommand("bold");
+        return;
+      }
+      if (hasMod && event.key.toLowerCase() === "i") {
+        event.preventDefault();
+        execEditorCommand("italic");
+      }
+    }
+
+    const editorSurfaceEl = getPopupSurface();
+    if (editorSurfaceEl) {
+      editorSurfaceEl.addEventListener("paste", (evt) => {
+        evt.preventDefault();
+        const plain = (evt.clipboardData || window.clipboardData).getData("text/plain");
+        if (plain) {
+          document.execCommand("insertText", false, plain);
+        }
+      });
+    }
+
+    document.addEventListener("selectionchange", updateFormatToolbarState);
+
+    document.body.addEventListener(
+      "invalid",
+      (evt) => {
+        const target = evt.target;
+        if (target && target.matches && target.matches("textarea[data-popup-editor='true']")) {
+          evt.preventDefault();
+          openTextEditorModal(target);
+          const dirtyHint = document.getElementById("editor-dialog-dirty-hint");
+          if (dirtyHint) {
+            dirtyHint.textContent = "Este campo é obrigatório";
+            dirtyHint.classList.remove("hidden");
+          }
+        }
+      },
+      true
+    );
+
+    const textEditorDialog = getPopupDialog();
+    if (textEditorDialog) {
+      textEditorDialog.addEventListener("click", (evt) => {
+        if (evt.target !== textEditorDialog) {
+          return;
+        }
+        const surface = getPopupSurface();
+        const current = serializeSurfaceToMarkup(surface);
+        if (current !== editorInitialValue.trim()) {
+          const dirtyHint = document.getElementById("editor-dialog-dirty-hint");
+          dirtyHint.textContent = "Use 'Aplicar no campo' ou 'Cancelar' para sair";
+          dirtyHint.classList.remove("hidden");
+          return;
+        }
+        closeTextEditorModal();
+      });
+
+      textEditorDialog.addEventListener("cancel", (evt) => {
+        evt.preventDefault();
+        closeTextEditorModal();
+      });
+    }
+
     document.body.addEventListener("htmx:afterRequest", (evt) => {
       if (evt.detail.successful) {
         hideErrorBanner();
       }
+    });
+
+    document.body.addEventListener("htmx:afterSwap", (evt) => {
+      const targetRoot = evt.detail.target || document;
+      initAutoResizeTextareas(targetRoot);
+      syncAllWysiwygPreviews(targetRoot);
+    });
+
+    document.addEventListener("DOMContentLoaded", () => {
+      initAutoResizeTextareas(document);
+      syncAllWysiwygPreviews(document);
     });
 
     updateExportLink();

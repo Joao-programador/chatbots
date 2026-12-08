@@ -1,0 +1,12 @@
+{% if target == "filter" %}
+<option value="">Todas as clínicas</option>
+{% for cname in clinic_names %}
+<option value="{{ cname }}" {% if selected == cname %}selected{% endif %}>{{ cname }}</option>
+{% endfor %}
+{% else %}
+{% for c in clinics %}
+<option value="{{ c.slug }}" {% if selected == c.slug %}selected{% endif %}>
+  {{ c.name }} ({{ c.slug }}){% if c.is_default %} [Padrão]{% endif %}{% if not c.is_active %} [Inativa]{% endif %}
+</option>
+{% endfor %}
+{% endif %}

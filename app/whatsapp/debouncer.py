@@ -28,42 +28,56 @@ class MessageDebouncer:
         external_message_id: str | None = None,
         on_flush: FlushCallback | None = None,
         immediate: bool = False,
+        buffer_key: str | None = None,
     ) -> None:
         """Add a text message to the sender's buffer and reset the debounce timer.
 
         If immediate=True, flushes the buffer immediately without waiting.
         """
+        key = buffer_key or sender_phone
         async with self._lock:
-            if sender_phone not in self._buffers:
-                self._buffers[sender_phone] = []
+            if key not in self._buffers:
+                self._buffers[key] = []
 
-            self._buffers[sender_phone].append(text)
-            self._last_msg_ids[sender_phone] = external_message_id
+            self._buffers[key].append(text)
+            self._last_msg_ids[key] = external_message_id
 
-            # Cancel previous pending timer for this sender
-            if sender_phone in self._tasks and not self._tasks[sender_phone].done():
-                self._tasks[sender_phone].cancel()
+            # Cancel previous pending timer for this sender/clinic key
+            if key in self._tasks and not self._tasks[key].done():
+                self._tasks[key].cancel()
 
             if immediate or self.delay_seconds <= 0:
-                await self._flush_unlocked(sender_phone, on_flush)
+                await self._flush_unlocked(key, sender_phone, on_flush)
             else:
-                self._tasks[sender_phone] = asyncio.create_task(self._wait_and_flush(sender_phone, on_flush))
+                self._tasks[key] = asyncio.create_task(
+                    self._wait_and_flush(key, sender_phone, on_flush)
+                )
 
-    async def _wait_and_flush(self, sender_phone: str, on_flush: FlushCallback | None) -> None:
+    async def _wait_and_flush(
+        self,
+        key: str,
+        sender_phone: str,
+        on_flush: FlushCallback | None,
+    ) -> None:
         """Wait for delay_seconds and then flush the buffer."""
         try:
             await asyncio.sleep(self.delay_seconds)
             async with self._lock:
-                await self._flush_unlocked(sender_phone, on_flush)
+                await self._flush_unlocked(key, sender_phone, on_flush)
         except asyncio.CancelledError:
             # Expected when a newer message arrived in the same window
             pass
 
-    async def _flush_unlocked(self, sender_phone: str, on_flush: FlushCallback | None) -> None:
-        """Flush and clear the buffered messages for a sender (caller must hold lock)."""
-        messages = self._buffers.pop(sender_phone, [])
-        last_id = self._last_msg_ids.pop(sender_phone, None)
-        self._tasks.pop(sender_phone, None)
+    async def _flush_unlocked(
+        self,
+        key: str,
+        sender_phone: str,
+        on_flush: FlushCallback | None,
+    ) -> None:
+        """Flush and clear the buffered messages for a key (caller must hold lock)."""
+        messages = self._buffers.pop(key, [])
+        last_id = self._last_msg_ids.pop(key, None)
+        self._tasks.pop(key, None)
 
         if not messages or not on_flush:
             return

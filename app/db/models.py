@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.database import Base
@@ -79,3 +79,28 @@ class LeadModel(Base):
 
     # Relationships
     conversation = relationship("ConversationModel", back_populates="lead")
+
+
+class ClinicModel(Base):
+    """Persistent clinic configuration managed via the web dashboard and routed by Meta phone_number_id."""
+
+    __tablename__ = "clinics"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    slug = Column(String(80), unique=True, index=True, nullable=False)
+    name = Column(String(150), nullable=False)
+    address = Column(String(300), nullable=False)
+    phone = Column(String(50), nullable=False)
+    notification_phone = Column(String(50), nullable=False)
+    business_hours = Column(String(250), nullable=False)
+    tone_of_voice = Column(String(300), nullable=False)
+    cancellation_policy = Column(String(300), nullable=False)
+    additional_details = Column(Text, nullable=False, default="")
+    payment_methods = Column(JSON, nullable=False, default=list)
+    services = Column(JSON, nullable=False, default=list)
+    prohibited_topics = Column(JSON, nullable=False, default=list)
+    meta_phone_number_id = Column(String(100), unique=True, index=True, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_default = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

@@ -91,3 +91,15 @@ def test_get_safe_fallback_response():
     assert fallback.intent == "handoff"
     assert fallback.handoff_reason == "llm_timeout"
     assert "instabilidade momentânea" in fallback.reply
+
+
+def test_build_system_prompt_includes_additional_details_when_present():
+    """Verify optional additional_details appears in system prompt only when non-empty."""
+    config = load_clinic_config()
+    prompt_without = build_system_prompt(clinic_config=config)
+    assert "DETALHES ADICIONAIS DA CLÍNICA" not in prompt_without
+
+    config.clinic.additional_details = "Estacionamento gratuito no prédio e convênio Bradesco."
+    prompt_with = build_system_prompt(clinic_config=config)
+    assert "DETALHES ADICIONAIS DA CLÍNICA" in prompt_with
+    assert "Estacionamento gratuito no prédio e convênio Bradesco." in prompt_with

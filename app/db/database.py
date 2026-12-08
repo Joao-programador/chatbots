@@ -2,7 +2,7 @@
 
 from typing import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from app.config import settings
@@ -40,10 +40,22 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+def _ensure_schema_migrations(target_engine) -> None:
+    """Safely apply additive column migrations for existing SQLite/PostgreSQL tables."""
+    inspector = inspect(target_engine)
+    if "clinics" not in inspector.get_table_names():
+        return
+    existing_columns = {col["name"] for col in inspector.get_columns("clinics")}
+    if "additional_details" not in existing_columns:
+        with target_engine.begin() as conn:
+            conn.execute(text("ALTER TABLE clinics ADD COLUMN additional_details TEXT NOT NULL DEFAULT ''"))
+
+
 def init_db(engine_override=None) -> None:
-    """Create all database tables."""
+    """Create all database tables and apply safe additive migrations."""
     target_engine = engine_override or engine
     Base.metadata.create_all(bind=target_engine)
+    _ensure_schema_migrations(target_engine)
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -11,16 +11,27 @@ from pathlib import Path
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
-from app.bot.clinic_config import list_available_clinics, load_clinic_by_slug
+from app.bot.clinic_config import (
+    ClinicConfig,
+    ClinicInfo,
+    ServiceItem,
+    clinic_record_to_config,
+    list_available_clinics,
+    load_clinic_by_slug,
+    slugify_clinic_name,
+)
 from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
 from app.db.database import SessionLocal, engine, init_db
+from app.db.models import ClinicModel
 from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
 from app.services.lead_service import mask_phone
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
+from app.whatsapp.meta import MetaCloudGateway
 from app.whatsapp.meta_parser import extract_meta_statuses, parse_meta_webhook, verify_meta_signature
 from app.whatsapp.parser import ParsedWebhookMessage, parse_evolution_webhook
 
@@ -47,8 +58,16 @@ def _record_meta_event(kind: str, **details) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifecycle events: initialize database tables on startup."""
+    """Lifecycle events: initialize database tables and seed YAML clinics on startup."""
     init_db()
+    db = SessionLocal()
+    try:
+        ChatbotRepository(db).sync_yaml_clinics_to_db(
+            active_slug=settings.active_client,
+            default_phone_number_id=settings.meta_phone_number_id,
+        )
+    finally:
+        db.close()
     yield
 
 
@@ -85,13 +104,244 @@ HANDOFF_REASON_LABELS: dict[str, str] = {
 }
 
 
-def _get_orchestrator_for_slug(clinic_slug: str | None) -> ConversationOrchestrator:
-    """Return cached ConversationOrchestrator for the requested YAML clinic slug."""
-    slug = (clinic_slug or settings.active_client).strip() or settings.active_client
+def _ensure_clinics_seeded(repo: ChatbotRepository) -> None:
+    """Seed YAML clinics into DB lazily if clinics table is empty (covers test clients)."""
+    if not repo.list_clinics():
+        repo.sync_yaml_clinics_to_db(
+            active_slug=settings.active_client,
+            default_phone_number_id=settings.meta_phone_number_id,
+        )
+
+
+def _clinic_model_to_form_data(record: ClinicModel) -> dict:
+    """Convert a ClinicModel record into template-friendly form data."""
+    services_rows = []
+    for svc in record.services or []:
+        price = svc.get("price")
+        services_rows.append(
+            {
+                "name": svc.get("name", ""),
+                "description": svc.get("description", ""),
+                "price_mode": "eval" if price is None else "fixed",
+                "price_str": "" if price is None else f"{float(price):.2f}",
+            }
+        )
+    if not services_rows:
+        services_rows.append({"name": "", "description": "", "price_mode": "eval", "price_str": ""})
+
+    return {
+        "slug": record.slug,
+        "name": record.name,
+        "address": record.address,
+        "phone": record.phone,
+        "notification_phone": record.notification_phone,
+        "business_hours": record.business_hours,
+        "tone_of_voice": record.tone_of_voice,
+        "cancellation_policy": record.cancellation_policy,
+        "additional_details": getattr(record, "additional_details", None) or "",
+        "payment_methods_text": "\n".join(record.payment_methods or []),
+        "prohibited_topics_text": "\n".join(record.prohibited_topics or []),
+        "meta_phone_number_id": record.meta_phone_number_id or "",
+        "is_active": bool(record.is_active),
+        "is_default": bool(record.is_default),
+        "services": services_rows,
+    }
+
+
+def _empty_clinic_form_data() -> dict:
+    """Default form state for creating a new clinic via the UI."""
+    return {
+        "slug": "",
+        "name": "",
+        "address": "",
+        "phone": "",
+        "notification_phone": "",
+        "business_hours": "Segunda a Sexta, das 08h às 18h.",
+        "tone_of_voice": "Cordial, acolhedor, objetivo e profissional.",
+        "cancellation_policy": "Avisar com no mínimo 24 horas de antecedência.",
+        "additional_details": "",
+        "payment_methods_text": "Pix\nCartão de crédito\nCartão de débito",
+        "prohibited_topics_text": (
+            "Diagnósticos médicos ou odontológicos\n"
+            "Prescrição de medicamentos\n"
+            "Garantia de resultados definitivos"
+        ),
+        "meta_phone_number_id": "",
+        "is_active": True,
+        "is_default": False,
+        "services": [
+            {"name": "", "description": "", "price_mode": "eval", "price_str": ""},
+        ],
+    }
+
+
+def _parse_lines_or_commas(raw: str) -> list[str]:
+    """Split multiline or comma-separated UI text into clean non-empty items."""
+    items: list[str] = []
+    for line in (raw or "").splitlines():
+        for chunk in line.split(","):
+            cleaned = chunk.strip()
+            if cleaned:
+                items.append(cleaned)
+    return items
+
+
+def _parse_clinic_form(
+    *,
+    name: str,
+    slug: str,
+    address: str,
+    phone: str,
+    notification_phone: str,
+    business_hours: str,
+    tone_of_voice: str,
+    cancellation_policy: str,
+    additional_details: str = "",
+    payment_methods_text: str,
+    prohibited_topics_text: str,
+    meta_phone_number_id: str,
+    is_active_raw: str,
+    is_default_raw: bool,
+    service_name: list[str],
+    service_description: list[str],
+    service_price_mode: list[str],
+    service_price: list[str],
+    force_slug: str | None = None,
+) -> tuple[str, ClinicConfig, str | None, bool, bool, dict]:
+    """Validate and convert clinic form fields into ClinicConfig + metadata."""
+    resolved_slug = force_slug or (slug.strip() or slugify_clinic_name(name))
+    is_active = str(is_active_raw).lower() in {"true", "1", "yes", "on"}
+
+    row_count = max(len(service_name), len(service_description), len(service_price_mode), len(service_price))
+    services_form_rows: list[dict] = []
+    parsed_services: list[ServiceItem] = []
+
+    for idx in range(row_count):
+        s_name = service_name[idx].strip() if idx < len(service_name) else ""
+        s_desc = service_description[idx].strip() if idx < len(service_description) else ""
+        s_mode = service_price_mode[idx].strip() if idx < len(service_price_mode) else "eval"
+        s_price = service_price[idx].strip() if idx < len(service_price) else ""
+
+        if not s_name and not s_desc and not s_price:
+            continue
+
+        services_form_rows.append(
+            {
+                "name": s_name,
+                "description": s_desc,
+                "price_mode": "eval" if s_mode == "eval" else "fixed",
+                "price_str": "" if s_mode == "eval" else s_price,
+            }
+        )
+
+        if not s_name or not s_desc:
+            raise ValueError("Cada serviço deve informar nome e descrição.")
+
+        if s_mode == "eval":
+            parsed_price = None
+        else:
+            if not s_price:
+                raise ValueError(f"Informe o valor em R$ para '{s_name}' ou marque 'Sob avaliação'.")
+            try:
+                parsed_price = float(s_price.replace("R$", "").replace(",", ".").strip())
+            except ValueError as err:
+                raise ValueError(f"Valor inválido para '{s_name}': '{s_price}'.") from err
+            if parsed_price <= 0:
+                raise ValueError(f"O valor do serviço '{s_name}' deve ser maior que zero.")
+
+        parsed_services.append(ServiceItem(name=s_name, description=s_desc, price=parsed_price))
+
+    if not services_form_rows:
+        services_form_rows = [{"name": "", "description": "", "price_mode": "eval", "price_str": ""}]
+
+    form_snapshot = {
+        "slug": resolved_slug,
+        "name": name.strip(),
+        "address": address.strip(),
+        "phone": phone.strip(),
+        "notification_phone": notification_phone.strip(),
+        "business_hours": business_hours.strip(),
+        "tone_of_voice": tone_of_voice.strip(),
+        "cancellation_policy": cancellation_policy.strip(),
+        "additional_details": (additional_details or "").strip(),
+        "payment_methods_text": payment_methods_text,
+        "prohibited_topics_text": prohibited_topics_text,
+        "meta_phone_number_id": meta_phone_number_id.strip(),
+        "is_active": is_active,
+        "is_default": bool(is_default_raw),
+        "services": services_form_rows,
+    }
+
+    if not parsed_services:
+        raise ValueError("Cadastre pelo menos um serviço para a clínica.")
+
+    required_checks = [
+        ("Nome da clínica", form_snapshot["name"]),
+        ("Endereço", form_snapshot["address"]),
+        ("Telefone público", form_snapshot["phone"]),
+        ("Telefone da recepção", form_snapshot["notification_phone"]),
+        ("Horário de funcionamento", form_snapshot["business_hours"]),
+        ("Tom de voz", form_snapshot["tone_of_voice"]),
+        ("Política de cancelamento", form_snapshot["cancellation_policy"]),
+    ]
+    for label, val in required_checks:
+        if not val:
+            raise ValueError(f"O campo '{label}' é obrigatório.")
+
+    payments = _parse_lines_or_commas(payment_methods_text)
+    prohibited = [line.strip() for line in (prohibited_topics_text or "").splitlines() if line.strip()]
+
+    try:
+        config = ClinicConfig(
+            clinic=ClinicInfo(
+                name=form_snapshot["name"],
+                address=form_snapshot["address"],
+                phone=form_snapshot["phone"],
+                notification_phone=form_snapshot["notification_phone"],
+                business_hours=form_snapshot["business_hours"],
+                tone_of_voice=form_snapshot["tone_of_voice"],
+                cancellation_policy=form_snapshot["cancellation_policy"],
+                additional_details=form_snapshot["additional_details"],
+                payment_methods=payments,
+            ),
+            services=parsed_services,
+            prohibited_topics=prohibited,
+        )
+    except ValidationError as err:
+        raise ValueError(f"Dados da clínica inválidos: {err}") from err
+
+    return (
+        resolved_slug,
+        config,
+        form_snapshot["meta_phone_number_id"] or None,
+        is_active,
+        bool(is_default_raw),
+        form_snapshot,
+    )
+
+
+def _load_clinic_config_for_slug(slug: str) -> ClinicConfig:
+    """Resolve ClinicConfig from database first, falling back to YAML."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        record = repo.get_clinic_by_slug(slug)
+        if record is not None:
+            return clinic_record_to_config(record)
+    finally:
+        db.close()
+    return load_clinic_by_slug(slug)
+
+
+def _get_orchestrator_with_config(slug: str, cfg: ClinicConfig) -> ConversationOrchestrator:
+    """Get or refresh an orchestrator instance for a clinic slug with the latest ClinicConfig."""
     if slug == settings.active_client:
+        if web_orchestrator.session_factory is SessionLocal:
+            web_orchestrator.clinic_config = cfg
         return web_orchestrator
+
     if slug not in _clinic_orchestrators:
-        cfg = load_clinic_by_slug(slug)
         _clinic_orchestrators[slug] = ConversationOrchestrator(
             clinic_config=cfg,
             llm_provider=web_orchestrator.llm_provider,
@@ -99,11 +349,20 @@ def _get_orchestrator_for_slug(clinic_slug: str | None) -> ConversationOrchestra
             lead_service=web_orchestrator.lead_service,
             rate_limiter=web_orchestrator.rate_limiter,
         )
+    else:
+        _clinic_orchestrators[slug].clinic_config = cfg
     return _clinic_orchestrators[slug]
 
 
+def _get_orchestrator_for_slug(clinic_slug: str | None) -> ConversationOrchestrator:
+    """Return ConversationOrchestrator for the requested clinic slug (DB or YAML)."""
+    slug = (clinic_slug or settings.active_client).strip() or settings.active_client
+    cfg = _load_clinic_config_for_slug(slug)
+    return _get_orchestrator_with_config(slug, cfg)
+
+
 def _resolve_clinic_filter(clinic: str | None, available_clinics: list[dict]) -> str | None:
-    """Accept either clinic display name or YAML slug and normalize to clinic_name."""
+    """Accept either clinic display name or slug and normalize to clinic_name."""
     cleaned = (clinic or "").strip()
     if not cleaned:
         return None
@@ -111,6 +370,26 @@ def _resolve_clinic_filter(clinic: str | None, available_clinics: list[dict]) ->
         if cleaned == item["slug"]:
             return item["name"]
     return cleaned
+
+
+def _list_clinic_choices(repo: ChatbotRepository) -> list[dict]:
+    """Return unified clinic entries from DB (and YAML fallback) for UI selectors."""
+    _ensure_clinics_seeded(repo)
+    db_clinics = repo.list_clinics()
+    if db_clinics:
+        return [
+            {
+                "slug": c.slug,
+                "name": c.name,
+                "phone": c.phone,
+                "services_count": len(c.services or []),
+                "is_active": c.is_active,
+                "is_default": c.is_default,
+                "meta_phone_number_id": c.meta_phone_number_id,
+            }
+            for c in db_clinics
+        ]
+    return list_available_clinics()
 
 
 def _build_runtime_health() -> dict:
@@ -175,10 +454,16 @@ def home(request: Request):
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
-        available_clinics = list_available_clinics()
+        _ensure_clinics_seeded(repo)
+        db_clinics = repo.list_clinics()
+        available_clinics = _list_clinic_choices(repo)
         clinic_names = sorted(
             {c["name"] for c in available_clinics} | set(repo.list_clinic_names())
         )
+        default_clinic = repo.get_default_clinic()
+        selected_slug = default_clinic.slug if default_clinic else settings.active_client
+        form_data = _clinic_model_to_form_data(default_clinic) if default_clinic else _empty_clinic_form_data()
+
         metrics = repo.get_agency_metrics(exclude_sandbox=True)
         conversations = repo.list_conversations(exclude_sandbox=True, limit=50)
         initial_detail = (
@@ -193,13 +478,20 @@ def home(request: Request):
             context={
                 "version": "0.1.0",
                 "environment": settings.environment,
-                "active_client": settings.active_client,
+                "active_client": selected_slug,
                 "llm_provider": settings.llm_provider,
                 "gemini_model": settings.gemini_model,
                 "available_clinics": available_clinics,
+                "clinics": db_clinics,
                 "clinic_names": clinic_names,
-                "clinic_cfg": web_orchestrator.clinic_config,
-                "clinic_slug": settings.active_client,
+                "clinic_cfg": clinic_record_to_config(default_clinic) if default_clinic else web_orchestrator.clinic_config,
+                "clinic_slug": selected_slug,
+                "selected_slug": selected_slug,
+                "form_data": form_data,
+                "is_new": default_clinic is None,
+                "status_message": None,
+                "error_message": None,
+                "form_error": None,
                 "metrics": metrics,
                 "runtime": runtime,
                 "conversations": conversations,
@@ -222,11 +514,11 @@ def dashboard_overview_partial(
     include_sandbox: bool = False,
 ):
     """Return HTMX partial with real runtime health and filtered operational metrics."""
-    available_clinics = list_available_clinics()
-    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
+        available_clinics = _list_clinic_choices(repo)
+        clinic_name = _resolve_clinic_filter(clinic, available_clinics)
         metrics = repo.get_agency_metrics(
             clinic_name=clinic_name,
             exclude_sandbox=not include_sandbox,
@@ -254,11 +546,11 @@ def dashboard_conversations_partial(
     selected_id: int | None = None,
 ):
     """Return HTMX partial listing conversations with handoff prioritization."""
-    available_clinics = list_available_clinics()
-    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
+        available_clinics = _list_clinic_choices(repo)
+        clinic_name = _resolve_clinic_filter(clinic, available_clinics)
         conversations = repo.list_conversations(
             clinic_name=clinic_name,
             status=status,
@@ -345,9 +637,9 @@ def dashboard_clinic_info_partial(
     request: Request,
     clinic_slug: str = settings.active_client,
 ):
-    """Return HTMX partial displaying read-only YAML clinic configuration."""
+    """Return HTMX partial displaying read-only clinic configuration from DB or YAML."""
     try:
-        clinic_cfg = load_clinic_by_slug(clinic_slug)
+        clinic_cfg = _load_clinic_config_for_slug(clinic_slug)
         error_message = None
     except (ValueError, FileNotFoundError) as err:
         clinic_cfg = None
@@ -363,6 +655,427 @@ def dashboard_clinic_info_partial(
         },
         status_code=200 if clinic_cfg else 404,
     )
+
+
+def _build_fallback_form_snapshot(
+    *,
+    slug: str,
+    name: str,
+    address: str,
+    phone: str,
+    notification_phone: str,
+    business_hours: str,
+    tone_of_voice: str,
+    cancellation_policy: str,
+    additional_details: str = "",
+    payment_methods_text: str,
+    prohibited_topics_text: str,
+    meta_phone_number_id: str,
+    is_active: str,
+    is_default: bool,
+    service_name: list[str],
+    service_description: list[str],
+    service_price_mode: list[str],
+    service_price: list[str],
+) -> dict:
+    """Preserve user-entered clinic form fields when returning a 422 validation error."""
+    row_count = max(1, len(service_name), len(service_description))
+    return {
+        "slug": slug.strip(),
+        "name": name.strip(),
+        "address": address.strip(),
+        "phone": phone.strip(),
+        "notification_phone": notification_phone.strip(),
+        "business_hours": business_hours.strip(),
+        "tone_of_voice": tone_of_voice.strip(),
+        "cancellation_policy": cancellation_policy.strip(),
+        "additional_details": (additional_details or "").strip(),
+        "payment_methods_text": payment_methods_text,
+        "prohibited_topics_text": prohibited_topics_text,
+        "meta_phone_number_id": meta_phone_number_id.strip(),
+        "is_active": str(is_active).lower() in {"true", "1", "yes", "on"},
+        "is_default": bool(is_default),
+        "services": [
+            {
+                "name": service_name[i] if i < len(service_name) else "",
+                "description": service_description[i] if i < len(service_description) else "",
+                "price_mode": service_price_mode[i] if i < len(service_price_mode) else "eval",
+                "price_str": service_price[i] if i < len(service_price) else "",
+            }
+            for i in range(row_count)
+        ],
+    }
+
+
+def _render_clinics_manager(
+    request: Request,
+    repo: ChatbotRepository,
+    *,
+    selected_slug: str | None = None,
+    form_data: dict | None = None,
+    is_new: bool = False,
+    status_message: str | None = None,
+    error_message: str | None = None,
+    form_error: str | None = None,
+    status_code: int = 200,
+    trigger_refresh: bool = False,
+) -> HTMLResponse:
+    """Render clinics manager partial and optionally trigger global dropdown/dashboard refresh."""
+    _ensure_clinics_seeded(repo)
+    clinics = repo.list_clinics()
+    if form_data is None and clinics:
+        target = repo.get_clinic_by_slug(selected_slug) if selected_slug else clinics[0]
+        target = target or clinics[0]
+        selected_slug = target.slug
+        form_data = _clinic_model_to_form_data(target)
+        is_new = False
+
+    response = templates.TemplateResponse(
+        request=request,
+        name="partials/clinics_manager.html",
+        context={
+            "clinics": clinics,
+            "selected_slug": selected_slug,
+            "form_data": form_data,
+            "is_new": is_new,
+            "status_message": status_message,
+            "error_message": error_message,
+            "form_error": form_error,
+        },
+        status_code=status_code,
+    )
+    if trigger_refresh:
+        response.headers["HX-Trigger"] = "clinicsUpdated, refreshDashboard"
+    return response
+
+
+@app.get("/dashboard/clinics", response_class=HTMLResponse)
+def dashboard_clinics_list(request: Request, selected_slug: str | None = None):
+    """Render persisted clinics manager and active editor form."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        return _render_clinics_manager(request, repo, selected_slug=selected_slug)
+    finally:
+        db.close()
+
+
+@app.get("/dashboard/clinics/new", response_class=HTMLResponse)
+def dashboard_clinics_new_form(request: Request):
+    """Render blank form to create a new clinic via UI."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/clinic_form.html",
+        context={
+            "form_data": _empty_clinic_form_data(),
+            "is_new": True,
+            "form_error": None,
+        },
+    )
+
+
+@app.get("/dashboard/clinics/{slug}/edit", response_class=HTMLResponse)
+def dashboard_clinics_edit_form(request: Request, slug: str):
+    """Render pre-filled form to edit an existing clinic in DB."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        record = repo.get_clinic_by_slug(slug)
+        if not record:
+            return HTMLResponse(
+                '<div role="alert" class="p-3 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">Clínica não encontrada.</div>',
+                status_code=404,
+            )
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/clinic_form.html",
+            context={
+                "form_data": _clinic_model_to_form_data(record),
+                "is_new": False,
+                "form_error": None,
+            },
+        )
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/clinics", response_class=HTMLResponse)
+def dashboard_create_clinic(
+    request: Request,
+    name: str = Form(""),
+    slug: str = Form(""),
+    address: str = Form(""),
+    phone: str = Form(""),
+    notification_phone: str = Form(""),
+    business_hours: str = Form(""),
+    tone_of_voice: str = Form(""),
+    cancellation_policy: str = Form(""),
+    additional_details: str = Form(""),
+    payment_methods_text: str = Form(""),
+    prohibited_topics_text: str = Form(""),
+    meta_phone_number_id: str = Form(""),
+    is_active: str = Form("true"),
+    is_default: bool = Form(default=False),
+    service_name: list[str] = Form(default=[]),
+    service_description: list[str] = Form(default=[]),
+    service_price_mode: list[str] = Form(default=[]),
+    service_price: list[str] = Form(default=[]),
+):
+    """Create a new clinic directly from the web dashboard and persist in DB."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        try:
+            resolved_slug, config, phone_id, active_flag, default_flag, snapshot = _parse_clinic_form(
+                name=name,
+                slug=slug,
+                address=address,
+                phone=phone,
+                notification_phone=notification_phone,
+                business_hours=business_hours,
+                tone_of_voice=tone_of_voice,
+                cancellation_policy=cancellation_policy,
+                additional_details=additional_details,
+                payment_methods_text=payment_methods_text,
+                prohibited_topics_text=prohibited_topics_text,
+                meta_phone_number_id=meta_phone_number_id,
+                is_active_raw=is_active,
+                is_default_raw=is_default,
+                service_name=service_name,
+                service_description=service_description,
+                service_price_mode=service_price_mode,
+                service_price=service_price,
+            )
+            created = repo.create_clinic(
+                slug=resolved_slug,
+                config=config,
+                meta_phone_number_id=phone_id,
+                is_active=active_flag,
+                is_default=default_flag,
+            )
+        except ValueError as err:
+            fallback_snapshot = _build_fallback_form_snapshot(
+                slug=slug,
+                name=name,
+                address=address,
+                phone=phone,
+                notification_phone=notification_phone,
+                business_hours=business_hours,
+                tone_of_voice=tone_of_voice,
+                cancellation_policy=cancellation_policy,
+                additional_details=additional_details,
+                payment_methods_text=payment_methods_text,
+                prohibited_topics_text=prohibited_topics_text,
+                meta_phone_number_id=meta_phone_number_id,
+                is_active=is_active,
+                is_default=is_default,
+                service_name=service_name,
+                service_description=service_description,
+                service_price_mode=service_price_mode,
+                service_price=service_price,
+            )
+            return _render_clinics_manager(
+                request,
+                repo,
+                form_data=fallback_snapshot,
+                is_new=True,
+                form_error=str(err),
+                status_code=422,
+            )
+
+        _get_orchestrator_with_config(created.slug, clinic_record_to_config(created))
+        return _render_clinics_manager(
+            request,
+            repo,
+            selected_slug=created.slug,
+            form_data=_clinic_model_to_form_data(created),
+            is_new=False,
+            status_message=f"Clínica '{created.name}' cadastrada com sucesso e pronta para atendimento!",
+            trigger_refresh=True,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/clinics/{slug}", response_class=HTMLResponse)
+def dashboard_update_clinic(
+    request: Request,
+    slug: str,
+    name: str = Form(""),
+    address: str = Form(""),
+    phone: str = Form(""),
+    notification_phone: str = Form(""),
+    business_hours: str = Form(""),
+    tone_of_voice: str = Form(""),
+    cancellation_policy: str = Form(""),
+    additional_details: str = Form(""),
+    payment_methods_text: str = Form(""),
+    prohibited_topics_text: str = Form(""),
+    meta_phone_number_id: str = Form(""),
+    is_active: str = Form("true"),
+    is_default: bool = Form(default=False),
+    service_name: list[str] = Form(default=[]),
+    service_description: list[str] = Form(default=[]),
+    service_price_mode: list[str] = Form(default=[]),
+    service_price: list[str] = Form(default=[]),
+):
+    """Update an existing clinic in DB directly from the web dashboard."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        try:
+            _, config, phone_id, active_flag, default_flag, _ = _parse_clinic_form(
+                name=name,
+                slug=slug,
+                address=address,
+                phone=phone,
+                notification_phone=notification_phone,
+                business_hours=business_hours,
+                tone_of_voice=tone_of_voice,
+                cancellation_policy=cancellation_policy,
+                additional_details=additional_details,
+                payment_methods_text=payment_methods_text,
+                prohibited_topics_text=prohibited_topics_text,
+                meta_phone_number_id=meta_phone_number_id,
+                is_active_raw=is_active,
+                is_default_raw=is_default,
+                service_name=service_name,
+                service_description=service_description,
+                service_price_mode=service_price_mode,
+                service_price=service_price,
+                force_slug=slug,
+            )
+            updated = repo.update_clinic(
+                slug=slug,
+                config=config,
+                meta_phone_number_id=phone_id,
+                is_active=active_flag,
+                is_default=default_flag,
+            )
+        except FileNotFoundError as err:
+            return _render_clinics_manager(request, repo, error_message=str(err), status_code=404)
+        except ValueError as err:
+            fallback_snapshot = _build_fallback_form_snapshot(
+                slug=slug,
+                name=name,
+                address=address,
+                phone=phone,
+                notification_phone=notification_phone,
+                business_hours=business_hours,
+                tone_of_voice=tone_of_voice,
+                cancellation_policy=cancellation_policy,
+                additional_details=additional_details,
+                payment_methods_text=payment_methods_text,
+                prohibited_topics_text=prohibited_topics_text,
+                meta_phone_number_id=meta_phone_number_id,
+                is_active=is_active,
+                is_default=is_default,
+                service_name=service_name,
+                service_description=service_description,
+                service_price_mode=service_price_mode,
+                service_price=service_price,
+            )
+            return _render_clinics_manager(
+                request,
+                repo,
+                selected_slug=slug,
+                form_data=fallback_snapshot,
+                is_new=False,
+                form_error=str(err),
+                status_code=422,
+            )
+
+        _get_orchestrator_with_config(updated.slug, clinic_record_to_config(updated))
+        return _render_clinics_manager(
+            request,
+            repo,
+            selected_slug=updated.slug,
+            form_data=_clinic_model_to_form_data(updated),
+            is_new=False,
+            status_message=f"Alterações de '{updated.name}' salvas e aplicadas em tempo real!",
+            trigger_refresh=True,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/clinics/{slug}/toggle-active", response_class=HTMLResponse)
+def dashboard_toggle_clinic_active(request: Request, slug: str):
+    """Activate or deactivate a clinic from the web dashboard."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        try:
+            updated = repo.toggle_clinic_active(slug)
+        except FileNotFoundError as err:
+            return _render_clinics_manager(request, repo, error_message=str(err), status_code=404)
+        except ValueError as err:
+            return _render_clinics_manager(request, repo, selected_slug=slug, error_message=str(err), status_code=422)
+
+        state_label = "ativada" if updated.is_active else "desativada"
+        return _render_clinics_manager(
+            request,
+            repo,
+            selected_slug=updated.slug,
+            status_message=f"Clínica '{updated.name}' {state_label}.",
+            trigger_refresh=True,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/clinics/{slug}/set-default", response_class=HTMLResponse)
+def dashboard_set_default_clinic(request: Request, slug: str):
+    """Set a clinic as the active default fallback for inbound messages."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        try:
+            updated = repo.set_default_clinic(slug)
+        except FileNotFoundError as err:
+            return _render_clinics_manager(request, repo, error_message=str(err), status_code=404)
+
+        _get_orchestrator_with_config(updated.slug, clinic_record_to_config(updated))
+        return _render_clinics_manager(
+            request,
+            repo,
+            selected_slug=updated.slug,
+            status_message=f"'{updated.name}' definida como clínica padrão.",
+            trigger_refresh=True,
+        )
+    finally:
+        db.close()
+
+
+@app.get("/dashboard/clinic-options", response_class=HTMLResponse)
+def dashboard_clinic_options(
+    request: Request,
+    target: str = "filter",
+    selected: str = "",
+):
+    """Return <option> elements for global filter or simulator clinic selectors."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        clinics = repo.list_clinics()
+        clinic_names = sorted({c.name for c in clinics} | set(repo.list_clinic_names()))
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/clinic_options.html",
+            context={
+                "target": target,
+                "clinics": clinics,
+                "clinic_names": clinic_names,
+                "selected": selected,
+            },
+        )
+    finally:
+        db.close()
 
 
 @app.post("/chat", response_class=HTMLResponse)
@@ -435,11 +1148,11 @@ def list_leads_partial(
     include_sandbox: bool = True,
 ):
     """Return an HTMX partial HTML table of captured leads with optional clinic and sandbox filtering."""
-    available_clinics = list_available_clinics()
-    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
+        available_clinics = _list_clinic_choices(repo)
+        clinic_name = _resolve_clinic_filter(clinic, available_clinics)
         leads = repo.list_leads(
             clinic_name=clinic_name,
             exclude_sandbox=not include_sandbox,
@@ -459,11 +1172,11 @@ def export_leads_csv(
     include_sandbox: bool = True,
 ):
     """Download leads as a CSV spreadsheet encoded in UTF-8 with BOM for Excel."""
-    available_clinics = list_available_clinics()
-    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
+        available_clinics = _list_clinic_choices(repo)
+        clinic_name = _resolve_clinic_filter(clinic, available_clinics)
         leads = repo.list_leads(
             clinic_name=clinic_name,
             exclude_sandbox=not include_sandbox,
@@ -482,11 +1195,11 @@ def export_leads_csv(
 @app.get("/api/metrics")
 def get_metrics(clinic: str | None = None, include_sandbox: bool = True):
     """Return consolidated agency metrics for conversations, leads, conversions, and handoffs."""
-    available_clinics = list_available_clinics()
-    clinic_name = _resolve_clinic_filter(clinic, available_clinics)
     db = SessionLocal()
     try:
         repo = ChatbotRepository(db)
+        available_clinics = _list_clinic_choices(repo)
+        clinic_name = _resolve_clinic_filter(clinic, available_clinics)
         return repo.get_agency_metrics(
             clinic_name=clinic_name,
             exclude_sandbox=not include_sandbox,
@@ -515,12 +1228,57 @@ def init_evolution_schema():
 
 
 
-async def _send_whatsapp_reply(phone: str, reply: str) -> None:
-    """Send a reply via the active WhatsApp gateway and log delivery issues."""
-    result = await whatsapp_gateway.send_text_message(to_phone=phone, text=reply)
+def _resolve_inbound_target(parsed: ParsedWebhookMessage) -> tuple[ConversationOrchestrator, str, str | None, str]:
+    """Resolve target orchestrator, isolated session_id, Meta phone_number_id, and clinic_slug."""
+    inbound_phone_id = (parsed.instance or "").strip() or None
+    if web_orchestrator.session_factory is not SessionLocal:
+        return web_orchestrator, parsed.sender_phone, inbound_phone_id, settings.active_client
+
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        matched = repo.get_clinic_by_phone_number_id(inbound_phone_id) if inbound_phone_id else None
+        if matched is not None:
+            cfg = clinic_record_to_config(matched)
+            orch = _get_orchestrator_with_config(matched.slug, cfg)
+            session_id = parsed.sender_phone if matched.is_default else f"{matched.slug}:{parsed.sender_phone}"
+            return orch, session_id, matched.meta_phone_number_id or inbound_phone_id, matched.slug
+
+        default_clinic = repo.get_default_clinic()
+        if default_clinic is not None:
+            cfg = clinic_record_to_config(default_clinic)
+            orch = _get_orchestrator_with_config(default_clinic.slug, cfg)
+            return orch, parsed.sender_phone, inbound_phone_id or default_clinic.meta_phone_number_id, default_clinic.slug
+    finally:
+        db.close()
+
+    return web_orchestrator, parsed.sender_phone, inbound_phone_id, settings.active_client
+
+
+async def _send_whatsapp_reply(phone: str, reply: str, phone_number_id: str | None = None) -> None:
+    """Send a reply via the active WhatsApp gateway (supporting per-clinic Meta phone_number_id)."""
+    gateway = whatsapp_gateway
+    if (
+        isinstance(whatsapp_gateway, MetaCloudGateway)
+        and phone_number_id
+        and phone_number_id.strip()
+        and phone_number_id.strip() != whatsapp_gateway.phone_number_id
+    ):
+        gateway = MetaCloudGateway(
+            access_token=whatsapp_gateway.access_token,
+            phone_number_id=phone_number_id.strip(),
+            api_version=whatsapp_gateway.api_version,
+            timeout=whatsapp_gateway.timeout,
+            max_retries=whatsapp_gateway.max_retries,
+            transport=whatsapp_gateway.transport,
+        )
+
+    result = await gateway.send_text_message(to_phone=phone, text=reply)
     _record_meta_event(
         "outbound_result",
-        gateway=type(whatsapp_gateway).__name__,
+        gateway=type(gateway).__name__,
+        phone_number_id=phone_number_id,
         to_phone=phone,
         success=result.success,
         message_id=result.message_id,
@@ -533,7 +1291,7 @@ async def _send_whatsapp_reply(phone: str, reply: str) -> None:
         logger.info(
             "Resposta WhatsApp enviada para %s (gateway=%s, id=%s).",
             phone,
-            type(whatsapp_gateway).__name__,
+            type(gateway).__name__,
             result.message_id,
         )
 
@@ -543,16 +1301,18 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
     if not parsed.is_valid or not parsed.sender_phone:
         return {"status": "ignored", "reason": "unsupported_or_invalid_event"}
 
+    orchestrator, session_id, target_phone_number_id, clinic_slug = _resolve_inbound_target(parsed)
+
     # 1. Staff intervention from clinic WhatsApp phone (fromMe = True)
     if parsed.from_me:
-        web_orchestrator.process_message(
+        orchestrator.process_message(
             user_text=parsed.text or "",
-            session_id=parsed.sender_phone,
+            session_id=session_id,
             user_phone=parsed.sender_phone,
             external_message_id=parsed.message_id,
             from_me=True,
         )
-        return {"status": "staff_intervention_recorded", "paused": True}
+        return {"status": "staff_intervention_recorded", "paused": True, "clinic": clinic_slug}
 
     # 2. Audio message handling
     media_lookup_id = parsed.media_id or parsed.message_id
@@ -563,29 +1323,29 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
             logger.warning("Falha ao baixar áudio do WhatsApp: %s", e)
             audio_bytes = b""
 
-        bot_response = web_orchestrator.process_audio_message(
+        bot_response = orchestrator.process_audio_message(
             audio_bytes=audio_bytes,
             mime_type=parsed.audio_mimetype or "audio/ogg",
-            session_id=parsed.sender_phone,
+            session_id=session_id,
             user_phone=parsed.sender_phone,
             external_message_id=parsed.message_id,
         )
         if bot_response.reply:
-            await _send_whatsapp_reply(parsed.sender_phone, bot_response.reply)
+            await _send_whatsapp_reply(parsed.sender_phone, bot_response.reply, phone_number_id=target_phone_number_id)
         else:
             _record_meta_event("reply_skipped", to_phone=parsed.sender_phone, reason="empty_reply_audio")
-        return {"status": "audio_processed", "reply_sent": bool(bot_response.reply)}
+        return {"status": "audio_processed", "reply_sent": bool(bot_response.reply), "clinic": clinic_slug}
 
-    # 3. Text message handling with debouncing
+    # 3. Text message handling with debouncing (isolated per clinic + phone)
     async def flush_debounced(phone: str, text: str, last_id: str | None):
-        bot_response = web_orchestrator.process_message(
+        bot_response = orchestrator.process_message(
             user_text=text,
-            session_id=phone,
+            session_id=session_id,
             user_phone=phone,
             external_message_id=last_id,
         )
         if bot_response.reply:
-            await _send_whatsapp_reply(phone, bot_response.reply)
+            await _send_whatsapp_reply(phone, bot_response.reply, phone_number_id=target_phone_number_id)
         else:
             _record_meta_event("reply_skipped", to_phone=phone, reason="empty_reply_or_duplicate")
 
@@ -595,9 +1355,10 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
             text=parsed.text,
             external_message_id=parsed.message_id,
             on_flush=flush_debounced,
+            buffer_key=f"{clinic_slug}:{parsed.sender_phone}",
         )
 
-    return {"status": "received", "queued": True}
+    return {"status": "received", "queued": True, "clinic": clinic_slug}
 
 
 @app.post("/webhook/evolution")

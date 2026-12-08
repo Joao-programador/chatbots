@@ -15,6 +15,9 @@
     <p class="text-slate-300"><strong class="text-slate-100">Tom de voz:</strong> {{ clinic_cfg.clinic.tone_of_voice }}</p>
     <p class="text-slate-300"><strong class="text-slate-100">Cancelamento:</strong> {{ clinic_cfg.clinic.cancellation_policy }}</p>
     <p class="text-slate-300"><strong class="text-slate-100">Pagamentos:</strong> {{ clinic_cfg.clinic.payment_methods | join(", ") }}</p>
+    {% if clinic_cfg.clinic.additional_details %}
+    <p class="text-slate-300"><strong class="text-slate-100">Detalhes adicionais:</strong> {{ clinic_cfg.clinic.additional_details }}</p>
+    {% endif %}
   </div>
 
   <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
