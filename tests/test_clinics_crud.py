@@ -156,10 +156,19 @@ def test_create_edit_toggle_and_simulate_db_clinic_via_ui(monkeypatch):
 
     assert "Estacionamento gratuito no subsolo." in ok_resp.text
 
-    # 3. Dropdown options updated
+    # 3. Dropdown options updated & UI form/modals present
     opts_resp = client.get("/dashboard/clinic-options?target=sim")
     assert opts_resp.status_code == 200
     assert "clinica_bela_face" in opts_resp.text
+
+    new_form_resp = client.get("/dashboard/clinics/new")
+    assert new_form_resp.status_code == 200
+    assert "Importar JSON" in new_form_resp.text
+
+    home_resp = client.get("/")
+    assert home_resp.status_code == 200
+    assert "services-json-dialog" in home_resp.text
+    assert "parseServicesJsonInput" in home_resp.text
 
     # 4. Simulator works for DB-only clinic without any YAML file on disk
     chat_resp = client.post(

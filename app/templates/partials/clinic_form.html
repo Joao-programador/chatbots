@@ -220,13 +220,23 @@
           Marque "Sob avaliação" quando a IA não puder informar valor numérico em R$.
         </p>
       </div>
-      <button
-        type="button"
-        onclick="addClinicServiceRow()"
-        class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
-        + Adicionar Serviço
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onclick="openServicesJsonModal()"
+          class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Importar JSON
+        </button>
+        <button
+          type="button"
+          onclick="addClinicServiceRow()"
+          class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          + Adicionar Serviço
+        </button>
+      </div>
     </div>
+
+    <div id="services-json-status" role="status" class="hidden p-2.5 rounded-xl bg-emerald-950 border border-emerald-800 text-xs text-emerald-200"></div>
 
     <div id="services-rows" class="space-y-2.5">
       {% for svc in form_data.services %}
@@ -249,7 +259,7 @@
               onchange="toggleServicePriceInput(this)"
               class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
               <option value="fixed" {% if svc.price_mode == "fixed" %}selected{% endif %}>Preço fixo (R$)</option>
-              <option value="eval" {% if svc.price_mode == "eval" %}selected{% endif %}>Sob avaliação (ocultar R$)</option>
+              <option value="eval" {% if svc.price_mode == "eval" %}selected{% endif %}>Sob avaliação</option>
             </select>
           </div>
           <div class="sm:col-span-3">

@@ -64,12 +64,14 @@
       overflow-y: auto;
     }
 
-    dialog#text-editor-dialog::backdrop {
+    dialog#text-editor-dialog::backdrop,
+    dialog#services-json-dialog::backdrop {
       background: rgba(2, 6, 23, 0.8);
       backdrop-filter: blur(4px);
     }
 
-    dialog#text-editor-dialog[open] {
+    dialog#text-editor-dialog[open],
+    dialog#services-json-dialog[open] {
       display: flex;
       flex-direction: column;
     }
@@ -727,6 +729,85 @@
     </div>
   </dialog>
 
+  <!-- Modal Importar / Exportar Servicos em JSON -->
+  <dialog
+    id="services-json-dialog"
+    aria-labelledby="services-json-title"
+    class="m-auto w-[min(94vw,44rem)] max-h-[88vh] rounded-2xl bg-slate-900 border border-slate-700 text-slate-100 p-0 shadow-2xl overflow-hidden">
+    <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h3 id="services-json-title" class="text-sm font-semibold text-white truncate">Importar ou Exportar Serviços (JSON)</h3>
+        <p class="text-[11px] text-slate-400">Cole um JSON para preencher automaticamente todos os cards de serviços.</p>
+      </div>
+      <button
+        type="button"
+        onclick="closeServicesJsonModal()"
+        aria-label="Fechar modal de JSON"
+        class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="px-4 py-2.5 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onclick="fillServicesJsonExample()"
+          class="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Carregar modelo
+        </button>
+        <button
+          type="button"
+          onclick="loadCurrentServicesIntoJson()"
+          class="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Puxar serviços atuais
+        </button>
+        <button
+          id="services-json-copy-btn"
+          type="button"
+          onclick="copyServicesJsonInput()"
+          class="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-medium border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Copiar JSON
+        </button>
+      </div>
+      <span class="text-[11px] text-slate-400">Chaves: name/nome, description/descricao, price/preco</span>
+    </div>
+
+    <div class="p-4 flex-1 min-h-0 flex flex-col gap-2.5 bg-slate-950/70">
+      <div id="services-json-error" role="alert" class="hidden p-2.5 rounded-xl bg-rose-950 border border-rose-800 text-xs text-rose-200"></div>
+      <textarea
+        id="services-json-input"
+        rows="11"
+        spellcheck="false"
+        placeholder='[&#10;  {&#10;    "name": "Limpeza Dental",&#10;    "description": "Remoção de tártaro e polimento.",&#10;    "price": 180.00&#10;  },&#10;  {&#10;    "name": "Aplicação de Botox",&#10;    "description": "Harmonização facial.",&#10;    "price": null&#10;  }&#10;]'
+        class="field-control w-full min-h-[220px] max-h-[50vh] font-mono text-xs leading-relaxed bg-slate-950 text-slate-100 placeholder:text-slate-400 rounded-xl p-3.5 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35"></textarea>
+    </div>
+
+    <div class="px-4 py-3 bg-slate-950 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <span class="text-[11px] text-slate-400">Use <code class="text-slate-200">price: null</code> para "Sob avaliação".</span>
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onclick="closeServicesJsonModal()"
+          class="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onclick="applyServicesJsonImport('append')"
+          class="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Adicionar à lista
+        </button>
+        <button
+          type="button"
+          onclick="applyServicesJsonImport('replace')"
+          class="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+          Substituir serviços
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <script>
     const ACTIVE_CLIENT_DEFAULT = "{{ active_client }}";
     const TAB_ORDER = ["operacao", "leads", "sandbox"];
@@ -897,8 +978,9 @@
       }
     }
 
-    function addClinicServiceRow() {
-      const container = document.getElementById("services-rows");
+    function createClinicServiceRow(svc = null) {
+      const data = svc || { name: "", description: "", price_mode: "eval", price_str: "" };
+      const isEval = data.price_mode !== "fixed";
       const wrapper = document.createElement("div");
       wrapper.className = "service-row p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5 text-xs";
       wrapper.innerHTML = `
@@ -913,13 +995,13 @@
             <select name="service_price_mode" onchange="toggleServicePriceInput(this)"
               class="field-control w-full min-h-[42px] bg-slate-950 text-slate-50 rounded-xl px-3 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
               <option value="fixed">Preço fixo (R$)</option>
-              <option value="eval" selected>Sob avaliação (ocultar R$)</option>
+              <option value="eval">Sob avaliação</option>
             </select>
           </div>
           <div class="sm:col-span-3">
             <label class="block text-xs font-medium text-slate-300 mb-1">Valor (R$)</label>
-            <input type="text" name="service_price" readonly placeholder="180.00"
-              class="field-control service-price-input w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 opacity-40 rounded-xl px-3 py-2 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+            <input type="text" name="service_price" placeholder="180.00"
+              class="field-control service-price-input w-full min-h-[42px] bg-slate-950 text-slate-50 placeholder:text-slate-400 rounded-xl px-3 py-2 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
           </div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-end gap-2.5">
@@ -945,8 +1027,281 @@
           </button>
         </div>
       `;
-      container.appendChild(wrapper);
-      syncAllWysiwygPreviews(wrapper);
+
+      const nameInput = wrapper.querySelector("input[name='service_name']");
+      const modeSelect = wrapper.querySelector("select[name='service_price_mode']");
+      const priceInput = wrapper.querySelector("input[name='service_price']");
+      const descInput = wrapper.querySelector("textarea[name='service_description']");
+
+      nameInput.value = data.name || "";
+      modeSelect.value = isEval ? "eval" : "fixed";
+      priceInput.value = isEval ? "" : (data.price_str || "");
+      priceInput.readOnly = isEval;
+      priceInput.classList.toggle("opacity-40", isEval);
+      descInput.value = data.description || "";
+      syncPreviewForTextarea(descInput);
+      return wrapper;
+    }
+
+    function addClinicServiceRow() {
+      const container = document.getElementById("services-rows");
+      container.appendChild(createClinicServiceRow());
+    }
+
+    function serializeCurrentServicesToJsonData() {
+      const rows = document.querySelectorAll("#services-rows .service-row");
+      const list = [];
+      rows.forEach((row) => {
+        const name = (row.querySelector("input[name='service_name']")?.value || "").trim();
+        const desc = (row.querySelector("textarea[name='service_description']")?.value || "").trim();
+        const mode = row.querySelector("select[name='service_price_mode']")?.value || "eval";
+        const priceRaw = (row.querySelector("input[name='service_price']")?.value || "").trim();
+        if (!name && !desc && !priceRaw) {
+          return;
+        }
+        let price = null;
+        if (mode === "fixed" && priceRaw) {
+          const parsed = Number(priceRaw.replace("R$", "").replace(",", ".").trim());
+          price = Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : null;
+        }
+        list.push({ name, description: desc, price });
+      });
+      return list;
+    }
+
+    function showServicesJsonError(msg) {
+      const box = document.getElementById("services-json-error");
+      if (!box) {
+        return;
+      }
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
+    function hideServicesJsonError() {
+      const box = document.getElementById("services-json-error");
+      if (box) {
+        box.classList.add("hidden");
+      }
+    }
+
+    function openServicesJsonModal() {
+      const dialog = document.getElementById("services-json-dialog");
+      const input = document.getElementById("services-json-input");
+      if (!dialog || !input || dialog.open) {
+        return;
+      }
+      hideServicesJsonError();
+      const current = serializeCurrentServicesToJsonData();
+      if (!input.value.trim() && current.length > 0) {
+        input.value = JSON.stringify(current, null, 2);
+      }
+      dialog.showModal();
+      input.focus();
+    }
+
+    function closeServicesJsonModal() {
+      const dialog = document.getElementById("services-json-dialog");
+      if (dialog && dialog.open) {
+        dialog.close();
+      }
+    }
+
+    function fillServicesJsonExample() {
+      hideServicesJsonError();
+      const input = document.getElementById("services-json-input");
+      if (!input) {
+        return;
+      }
+      input.value = JSON.stringify(
+        [
+          {
+            name: "Limpeza Dental (Profilaxia)",
+            description: "Remoção de placa bacteriana, tártaro e polimento dental.",
+            price: 180.0
+          },
+          {
+            name: "Aplicação de Botox",
+            description: "Harmonização facial para suavizar linhas de expressão.",
+            price: null
+          }
+        ],
+        null,
+        2
+      );
+      input.focus();
+    }
+
+    function loadCurrentServicesIntoJson() {
+      hideServicesJsonError();
+      const input = document.getElementById("services-json-input");
+      if (!input) {
+        return;
+      }
+      input.value = JSON.stringify(serializeCurrentServicesToJsonData(), null, 2);
+      input.focus();
+    }
+
+    function copyServicesJsonInput() {
+      const input = document.getElementById("services-json-input");
+      const btn = document.getElementById("services-json-copy-btn");
+      if (!input || !navigator.clipboard) {
+        return;
+      }
+      navigator.clipboard.writeText(input.value || "").then(() => {
+        if (btn) {
+          btn.textContent = "Copiado!";
+          setTimeout(() => {
+            btn.textContent = "Copiar JSON";
+          }, 1500);
+        }
+      });
+    }
+
+    function parseFlexibleServicePrice(rawPrice, itemLabel) {
+      if (rawPrice === null || rawPrice === undefined || rawPrice === false) {
+        return { price_mode: "eval", price_str: "" };
+      }
+      if (typeof rawPrice === "number") {
+        if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+          throw new Error(itemLabel + ": o preço numérico deve ser maior que zero.");
+        }
+        return { price_mode: "fixed", price_str: rawPrice.toFixed(2) };
+      }
+      if (typeof rawPrice === "string") {
+        const cleaned = rawPrice.trim();
+        const lower = cleaned.toLowerCase();
+        if (
+          !cleaned ||
+          ["null", "none", "sob avaliacao", "sob avaliação", "avaliacao", "avaliação", "a consultar", "consultar"].includes(lower)
+        ) {
+          return { price_mode: "eval", price_str: "" };
+        }
+        let normalized = cleaned.replace(/r\$/gi, "").replace(/\s+/g, "");
+        if (normalized.includes(",") && normalized.includes(".")) {
+          normalized = normalized.replace(/\./g, "").replace(",", ".");
+        } else {
+          normalized = normalized.replace(",", ".");
+        }
+        const parsed = Number(normalized);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new Error(itemLabel + ": valor inválido '" + rawPrice + "'.");
+        }
+        return { price_mode: "fixed", price_str: parsed.toFixed(2) };
+      }
+      throw new Error(itemLabel + ": formato de preço inválido.");
+    }
+
+    function parseServicesJsonInput(rawText) {
+      let cleaned = (rawText || "").trim();
+      if (!cleaned) {
+        throw new Error("Cole um JSON com os serviços antes de importar.");
+      }
+      if (cleaned.startsWith("```")) {
+        cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(cleaned);
+      } catch (err) {
+        throw new Error("JSON inválido: " + err.message);
+      }
+
+      let items = parsed;
+      if (parsed && !Array.isArray(parsed) && typeof parsed === "object") {
+        if (Array.isArray(parsed.services)) {
+          items = parsed.services;
+        } else if (Array.isArray(parsed.servicos)) {
+          items = parsed.servicos;
+        } else if (Array.isArray(parsed["serviços"])) {
+          items = parsed["serviços"];
+        } else {
+          items = [parsed];
+        }
+      }
+
+      if (!Array.isArray(items) || items.length === 0) {
+        throw new Error("Informe um array JSON com pelo menos 1 serviço.");
+      }
+
+      return items.map((item, idx) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          throw new Error("Item #" + (idx + 1) + ": esperado um objeto JSON com nome e descrição.");
+        }
+        const name = String(
+          item.name ?? item.nome ?? item.service ?? item.servico ?? item["serviço"] ?? item.title ?? item.titulo ?? ""
+        ).trim();
+        const description = String(
+          item.description ?? item.descricao ?? item["descrição"] ?? item.desc ?? item.details ?? item.detalhes ?? ""
+        ).trim();
+        const rawPrice =
+          "price" in item
+            ? item.price
+            : "preco" in item
+              ? item.preco
+              : "preço" in item
+                ? item["preço"]
+                : "valor" in item
+                  ? item.valor
+                  : item.value;
+
+        const label = "Item #" + (idx + 1) + (name ? " ('" + name + "')" : "");
+        if (!name) {
+          throw new Error(label + ": campo 'name' (ou 'nome') é obrigatório.");
+        }
+        if (!description) {
+          throw new Error(label + ": campo 'description' (ou 'descricao') é obrigatório.");
+        }
+        const priceInfo = parseFlexibleServicePrice(rawPrice, label);
+        return {
+          name,
+          description,
+          price_mode: priceInfo.price_mode,
+          price_str: priceInfo.price_str,
+        };
+      });
+    }
+
+    function applyServicesJsonImport(mode) {
+      hideServicesJsonError();
+      const input = document.getElementById("services-json-input");
+      const container = document.getElementById("services-rows");
+      if (!input || !container) {
+        return;
+      }
+
+      let imported;
+      try {
+        imported = parseServicesJsonInput(input.value);
+      } catch (err) {
+        showServicesJsonError(err.message);
+        return;
+      }
+
+      const existingRows = Array.from(container.querySelectorAll(".service-row"));
+      const hasOnlyBlankRow =
+        existingRows.length === 1 &&
+        !(existingRows[0].querySelector("input[name='service_name']")?.value || "").trim() &&
+        !(existingRows[0].querySelector("textarea[name='service_description']")?.value || "").trim();
+
+      if (mode === "replace" || hasOnlyBlankRow) {
+        container.innerHTML = "";
+      }
+
+      imported.forEach((svc) => {
+        container.appendChild(createClinicServiceRow(svc));
+      });
+
+      const statusBox = document.getElementById("services-json-status");
+      if (statusBox) {
+        statusBox.textContent =
+          imported.length +
+          (imported.length === 1 ? " serviço importado para os cards." : " serviços importados para os cards.") +
+          " Revise e clique em Salvar.";
+        statusBox.classList.remove("hidden");
+      }
+
+      closeServicesJsonModal();
     }
 
     function removeClinicServiceRow(btn) {
@@ -1524,6 +1879,20 @@
       textEditorDialog.addEventListener("cancel", (evt) => {
         evt.preventDefault();
         closeTextEditorModal();
+      });
+    }
+
+    const servicesJsonDialog = document.getElementById("services-json-dialog");
+    if (servicesJsonDialog) {
+      servicesJsonDialog.addEventListener("click", (evt) => {
+        if (evt.target === servicesJsonDialog) {
+          closeServicesJsonModal();
+        }
+      });
+
+      servicesJsonDialog.addEventListener("cancel", (evt) => {
+        evt.preventDefault();
+        closeServicesJsonModal();
       });
     }
 
