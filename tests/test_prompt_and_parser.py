@@ -103,3 +103,5 @@ def test_build_system_prompt_includes_additional_details_when_present():
     prompt_with = build_system_prompt(clinic_config=config)
     assert "DETALHES ADICIONAIS DA CLÍNICA" in prompt_with
     assert "Estacionamento gratuito no prédio e convênio Bradesco." in prompt_with
+    assert "CATÁLOGO EM TEMPO REAL" in prompt_with
+    assert "PREVALÊNCIA SOBRE O HISTÓRICO" in prompt_with

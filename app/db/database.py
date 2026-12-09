@@ -43,12 +43,20 @@ Base = declarative_base()
 def _ensure_schema_migrations(target_engine) -> None:
     """Safely apply additive column migrations for existing SQLite/PostgreSQL tables."""
     inspector = inspect(target_engine)
-    if "clinics" not in inspector.get_table_names():
-        return
-    existing_columns = {col["name"] for col in inspector.get_columns("clinics")}
-    if "additional_details" not in existing_columns:
-        with target_engine.begin() as conn:
-            conn.execute(text("ALTER TABLE clinics ADD COLUMN additional_details TEXT NOT NULL DEFAULT ''"))
+    tables = set(inspector.get_table_names())
+    if "clinics" in tables:
+        clinic_cols = {col["name"] for col in inspector.get_columns("clinics")}
+        if "additional_details" not in clinic_cols:
+            with target_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE clinics ADD COLUMN additional_details TEXT NOT NULL DEFAULT ''"))
+
+    if "conversations" in tables:
+        conv_cols = {col["name"] for col in inspector.get_columns("conversations")}
+        if "context_reset_msg_id" not in conv_cols:
+            with target_engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE conversations ADD COLUMN context_reset_msg_id INTEGER NOT NULL DEFAULT 0")
+                )
 
 
 def init_db(engine_override=None) -> None:

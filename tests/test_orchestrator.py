@@ -246,3 +246,46 @@ def test_orchestrator_does_not_duplicate_calls_on_provider_error(orchestrator_se
     assert failing.calls == 1
     assert response.handoff is True
     assert response.handoff_reason == "llm_unavailable"
+
+
+def test_orchestrator_reset_cuts_off_llm_context_history(orchestrator_setup):
+    """'reiniciar' cuts off earlier messages sent to LLM while preserving full DB audit trail."""
+    recorded_histories: list[list[str]] = []
+
+    class _SpyLLMProvider(MockLLMProvider):
+        def generate_response(self, system_instruction, messages, response_schema=None):
+            recorded_histories.append([f"{m.role}:{m.content}" for m in messages])
+            return super().generate_response(system_instruction, messages, response_schema=response_schema)
+
+    orchestrator, SessionFactory = orchestrator_setup()
+    orchestrator.llm_provider = _SpyLLMProvider(
+        canned_response=json.dumps(
+            {
+                "reply": "Resposta de teste.",
+                "intent": "faq",
+                "lead_fields": {"name": None, "phone": None, "phone_confirmed": False, "desired_service": None},
+                "handoff": False,
+                "handoff_reason": None,
+            }
+        )
+    )
+
+    orchestrator.process_message("Pergunta antiga 1", session_id="reset_ctx_test")
+    orchestrator.process_message("Pergunta antiga 2", session_id="reset_ctx_test")
+    assert len(recorded_histories[-1]) == 3  # antiga 1 (user+model) + antiga 2 (user)
+
+    orchestrator.process_message("reiniciar", session_id="reset_ctx_test")
+    orchestrator.process_message("Nova pergunta após reset", session_id="reset_ctx_test")
+
+    # LLM after reset sees ONLY the fresh message, not old biased replies
+    assert recorded_histories[-1] == ["user:Nova pergunta após reset"]
+
+    # Audit trail in DB still retains all messages from before and after reset
+    db = SessionFactory()
+    try:
+        conv = db.query(ConversationModel).filter_by(session_id="reset_ctx_test").first()
+        assert conv is not None
+        assert conv.context_reset_msg_id > 0
+        assert len(conv.messages) == 6
+    finally:
+        db.close()

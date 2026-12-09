@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import case, not_, or_
+from sqlalchemy import case, func, not_, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.bot.clinic_config import (
@@ -116,12 +116,18 @@ class ChatbotRepository:
         self.db.refresh(msg)
         return msg
 
-    def get_recent_messages(self, conversation_id: int, limit: int = 10) -> list[MessageModel]:
-        """Fetch the most recent N messages in ascending chronological order."""
+    def get_recent_messages(
+        self,
+        conversation_id: int,
+        limit: int = 10,
+        after_message_id: int = 0,
+    ) -> list[MessageModel]:
+        """Fetch the most recent N messages after reset cutoff in chronological order."""
+        query = self.db.query(MessageModel).filter(MessageModel.conversation_id == conversation_id)
+        if after_message_id and after_message_id > 0:
+            query = query.filter(MessageModel.id > after_message_id)
         messages = (
-            self.db.query(MessageModel)
-            .filter(MessageModel.conversation_id == conversation_id)
-            .order_by(MessageModel.created_at.desc())
+            query.order_by(MessageModel.created_at.desc(), MessageModel.id.desc())
             .limit(limit)
             .all()
         )
@@ -271,6 +277,24 @@ class ChatbotRepository:
             return None
         conv.status = "bot"
         conv.handoff_reason = None
+        conv.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(conv)
+        return conv
+
+    def reset_conversation_context(self, conversation_id: int) -> ConversationModel | None:
+        """Cut off prior LLM conversation memory while retaining audit message history."""
+        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+        if not conv:
+            return None
+        latest_msg_id = (
+            self.db.query(func.max(MessageModel.id))
+            .filter(MessageModel.conversation_id == conversation_id)
+            .scalar()
+        ) or 0
+        conv.status = "bot"
+        conv.handoff_reason = None
+        conv.context_reset_msg_id = latest_msg_id
         conv.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(conv)

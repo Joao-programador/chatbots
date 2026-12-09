@@ -40,22 +40,41 @@
       {% endif %}
     </div>
 
-    {% if conv.status == "human" %}
-    <button
-      type="button"
-      hx-post="/dashboard/conversations/{{ conv.id }}/reactivate"
-      hx-target="#conversation-detail-panel"
-      hx-swap="innerHTML"
-      hx-indicator="#detail-loading"
-      class="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-      Reativar Bot Agora
-    </button>
-    {% endif %}
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button
+        type="button"
+        hx-post="/dashboard/conversations/{{ conv.id }}/reset-context"
+        hx-target="#conversation-detail-panel"
+        hx-swap="innerHTML"
+        hx-indicator="#detail-loading"
+        title="Faz a IA esquecer as mensagens anteriores desta conversa sem apagar o histórico visual"
+        class="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        Zerar Memória da IA
+      </button>
+
+      {% if conv.status == "human" %}
+      <button
+        type="button"
+        hx-post="/dashboard/conversations/{{ conv.id }}/reactivate"
+        hx-target="#conversation-detail-panel"
+        hx-swap="innerHTML"
+        hx-indicator="#detail-loading"
+        class="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        Reativar Bot Agora
+      </button>
+      {% endif %}
+    </div>
   </div>
 
   {% if reactivated %}
   <div role="status" class="mx-4 mt-3 p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
     Bot reativado para este contato. Novas mensagens recebidas voltarão a ser respondidas automaticamente.
+  </div>
+  {% endif %}
+
+  {% if context_reset %}
+  <div role="status" class="mx-4 mt-3 p-3 rounded-lg bg-sky-950 border border-sky-800 text-xs text-sky-200">
+    Memória da IA zerada! A próxima mensagem será respondida usando apenas o cadastro atual da clínica (sem viés de respostas antigas).
   </div>
   {% endif %}
 

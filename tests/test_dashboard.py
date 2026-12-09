@@ -142,6 +142,21 @@ def test_dashboard_detail_xss_escape_and_one_click_reactivation(monkeypatch):
     finally:
         db.close()
 
+    reset_resp = client.post(f"/dashboard/conversations/{conv_id}/reset-context")
+    assert reset_resp.status_code == 200
+    assert "Memória da IA zerada" in reset_resp.text
+    assert "Zerar Memória da IA" in reset_resp.text
+
+    db = TestingSession()
+    try:
+        repo = ChatbotRepository(db)
+        detail_after_reset = repo.get_conversation_detail(conv_id)
+        assert detail_after_reset["conversation"].context_reset_msg_id > 0
+        assert len(detail_after_reset["messages"]) == 1
+        assert repo.get_recent_messages(conv_id, after_message_id=detail_after_reset["conversation"].context_reset_msg_id) == []
+    finally:
+        db.close()
+
 
 def test_dashboard_clinic_inspector_and_chat_xss_protection(monkeypatch):
     """Clinic inspector loads YAML info safely and simulator escapes HTML input."""

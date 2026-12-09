@@ -365,10 +365,29 @@ def test_init_db_adds_additional_details_to_legacy_clinics_table():
             )
         )
 
+        conn.execute(
+            text(
+                """
+                CREATE TABLE conversations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id VARCHAR(100) NOT NULL UNIQUE,
+                    clinic_name VARCHAR(150) NOT NULL,
+                    user_phone VARCHAR(50),
+                    status VARCHAR(30) NOT NULL DEFAULT 'bot',
+                    handoff_reason VARCHAR(100),
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+
     init_db(engine_override=legacy_engine)
 
     cols = {c["name"] for c in inspect(legacy_engine).get_columns("clinics")}
     assert "additional_details" in cols
+    conv_cols = {c["name"] for c in inspect(legacy_engine).get_columns("conversations")}
+    assert "context_reset_msg_id" in conv_cols
 
     Session = sessionmaker(autocommit=False, autoflush=False, bind=legacy_engine)
     db = Session()

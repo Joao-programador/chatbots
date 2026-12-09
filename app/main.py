@@ -586,6 +586,7 @@ def dashboard_conversation_detail_partial(request: Request, conversation_id: int
             context={
                 "detail": detail,
                 "reactivated": False,
+                "context_reset": False,
                 "handoff_labels": HANDOFF_REASON_LABELS,
             },
             status_code=status_code,
@@ -608,6 +609,7 @@ def dashboard_reactivate_conversation(request: Request, conversation_id: int):
                 context={
                     "detail": None,
                     "reactivated": False,
+                    "context_reset": False,
                     "handoff_labels": HANDOFF_REASON_LABELS,
                 },
                 status_code=404,
@@ -623,6 +625,47 @@ def dashboard_reactivate_conversation(request: Request, conversation_id: int):
             context={
                 "detail": detail,
                 "reactivated": True,
+                "context_reset": False,
+                "handoff_labels": HANDOFF_REASON_LABELS,
+            },
+        )
+        response.headers["HX-Trigger"] = "refreshDashboard"
+        return response
+    finally:
+        db.close()
+
+
+@app.post("/dashboard/conversations/{conversation_id}/reset-context", response_class=HTMLResponse)
+def dashboard_reset_conversation_context(request: Request, conversation_id: int):
+    """Reset the LLM context window for a conversation while preserving visual audit logs."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        conv = repo.reset_conversation_context(conversation_id)
+        if not conv:
+            return templates.TemplateResponse(
+                request=request,
+                name="partials/conversation_detail.html",
+                context={
+                    "detail": None,
+                    "reactivated": False,
+                    "context_reset": False,
+                    "handoff_labels": HANDOFF_REASON_LABELS,
+                },
+                status_code=404,
+            )
+
+        for orch in _clinic_orchestrators.values():
+            orch.consecutive_unrecognized[conv.session_id] = 0
+
+        detail = repo.get_conversation_detail(conversation_id)
+        response = templates.TemplateResponse(
+            request=request,
+            name="partials/conversation_detail.html",
+            context={
+                "detail": detail,
+                "reactivated": False,
+                "context_reset": True,
                 "handoff_labels": HANDOFF_REASON_LABELS,
             },
         )

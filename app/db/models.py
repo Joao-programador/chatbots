@@ -24,6 +24,7 @@ class ConversationModel(Base):
     user_phone = Column(String(50), index=True, nullable=True)
     status = Column(String(30), default="bot", nullable=False)  # "bot", "human", "opted_out"
     handoff_reason = Column(String(100), nullable=True)
+    context_reset_msg_id = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

@@ -43,8 +43,13 @@ class ConversationOrchestrator:
         self.rate_limiter = rate_limiter or InMemoryRateLimiter(max_requests=20, window_seconds=60)
         self.consecutive_unrecognized: dict[str, int] = {}
 
-    def reset_session(self, session_id: str, db: Session | None = None) -> None:
-        """Reset conversation status back to 'bot' and clear unrecognized count."""
+    def reset_session(
+        self,
+        session_id: str,
+        db: Session | None = None,
+        clear_context: bool = True,
+    ) -> None:
+        """Reset conversation status back to 'bot' and optionally cut off prior LLM message context."""
         close_db = False
         if db is None:
             db = self.session_factory()
@@ -53,9 +58,10 @@ class ConversationOrchestrator:
         try:
             conv = db.query(ConversationModel).filter(ConversationModel.session_id == session_id).first()
             if conv:
-                conv.status = "bot"
-                conv.handoff_reason = None
-                db.commit()
+                if clear_context:
+                    ChatbotRepository(db).reset_conversation_context(conv.id)
+                else:
+                    ChatbotRepository(db).reactivate_conversation(conv.id)
             self.consecutive_unrecognized[session_id] = 0
         finally:
             if close_db:
@@ -186,7 +192,7 @@ class ConversationOrchestrator:
 
             # 1. Check for staff reactivation command (#reativar, /reativar, etc.)
             if is_reactivation_command(cleaned_text):
-                self.reset_session(session_id, db=db)
+                self.reset_session(session_id, db=db, clear_context=False)
                 return BotResponse(
                     reply="🤖 Atendimento automático reativado! O assistente virtual voltou a responder este contato.",
                     intent="greeting",
@@ -216,9 +222,9 @@ class ConversationOrchestrator:
                     handoff_reason="human_intervention_from_me",
                 )
 
-            # 3. Check for simulator reset command
+            # 3. Check for simulator/patient reset command
             if cleaned_text.lower() in {"reiniciar", "reset", "inicio", "início"}:
-                self.reset_session(session_id, db=db)
+                self.reset_session(session_id, db=db, clear_context=True)
                 return BotResponse(
                     reply=f"Atendimento reiniciado! Olá, seja bem-vindo(a) à {self.clinic_config.clinic.name}. Como posso ajudar?",
                     intent="greeting",
@@ -348,8 +354,13 @@ class ConversationOrchestrator:
                 external_message_id=external_message_id,
             )
 
-            # Load recent messages from DB
-            recent_db_messages = repo.get_recent_messages(conv.id, limit=MAX_HISTORY_MESSAGES)
+            # Load recent messages from DB after the latest context reset marker
+            reset_after_id = getattr(conv, "context_reset_msg_id", 0) or 0
+            recent_db_messages = repo.get_recent_messages(
+                conv.id,
+                limit=MAX_HISTORY_MESSAGES,
+                after_message_id=reset_after_id,
+            )
             is_first_message = len(recent_db_messages) <= 1
 
             # 10. Build system prompt
