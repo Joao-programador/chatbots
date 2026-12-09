@@ -36,12 +36,4 @@ services:
       - key: ACTIVE_CLIENT
         value: clinica_exemplo
       - key: DATABASE_URL
-        fromDatabase:
-          name: clinic-bot-db
-          property: connectionString
-
-databases:
-  - name: clinic-bot-db
-    plan: free
-    databaseName: clinic_bot
-    user: clinic_user
+        sync: false

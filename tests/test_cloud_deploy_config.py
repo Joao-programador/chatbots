@@ -43,12 +43,14 @@ def test_railway_json_exists_and_valid():
 
 
 def test_render_yaml_blueprint_exists_and_valid():
-    """Verify render.yaml is valid YAML and provisions web service + PostgreSQL."""
+    """Verify render.yaml is valid YAML, preserves external DATABASE_URL, and uses psycopg."""
     render_path: Path = BASE_DIR / "render.yaml"
     assert render_path.exists()
     data = yaml.safe_load(render_path.read_text(encoding="utf-8"))
     assert "services" in data
-    assert "databases" in data
+    assert "databases" not in data
     web_service = data["services"][0]
     assert web_service["healthCheckPath"] == "/health"
+    env_map = {item["key"]: item for item in web_service.get("envVars", [])}
+    assert env_map["DATABASE_URL"] == {"key": "DATABASE_URL", "sync": False}
     assert "psycopg2-binary" in (BASE_DIR / "requirements.txt").read_text(encoding="utf-8")
