@@ -1,10 +1,10 @@
 # Estado Atual do Projeto (GSD State)
 
-**Data:** 2026-12-08  
+**Data:** 2026-12-13  
 **Modo de Orquestração:** `/gsd-python-workflow` (Python + FastAPI + Jinja2 + HTMX + Tailwind CSS, Zero Node.js)  
-**Marco Concluído:** Fase 11 — Gestão Completa de Clínicas pela Tela, Editor WYSIWYG em Popup, Detalhes Adicionais & Multi-Tenant ✅  
-**Fase Atual:** **Fase 11 concluída e publicada em `main`** (deploy automático no Render + Supabase)  
-**Status Técnico:** **119 testes passando (`pytest -v`)** | **`ruff check .` 100% limpo** | **Modelo padrão: `gemini-4-hydrogen` (`thinking_level=low`, fallback `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`)** | **Deploy automático em `main` (Render + Supabase)**
+**Marco Atual:** Fase 12 — Central de Conhecimento, Leitor de Documentos & Linha do Tempo Visual no Admin ✅  
+**Próxima Etapa (GSD):** **Fase 13 — Segurança, Login & Controle de Acesso** (`Phase 1: Discuss`)  
+**Status Técnico:** **Suíte `pytest -v` e `ruff check .` validados após Fase 12** | **Modelo padrão: `gemini-4-hydrogen` (`thinking_level=low`, fallback `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`)** | **Deploy automático em `main` (Render + Supabase)**
 
 ---
 
@@ -14,7 +14,7 @@
 * **URL de Produção (Render):** `https://clinic-whatsapp-bot-rhus.onrender.com`
 * **Healthcheck:** `https://clinic-whatsapp-bot-rhus.onrender.com/health` (`whatsapp_provider: MetaCloudGateway`)
 * **Banco de Dados:** PostgreSQL no **Supabase** em produção (projeto `wcshnhgstlpcxqoaokwd`, `us-east-1`, via **Session Pooler** `aws-2-us-east-1.pooler.supabase.com:5432` configurado no `DATABASE_URL` do Render; `SQLite` local em `clinic_bot.db`)
-* **Clínica Ativa:** `ACTIVE_CLIENT=clinica_exemplo` (`clients/clinica_exemplo.yaml` — *Clínica Sorriso & Estética*)
+* **Clínica Padrão:** `ACTIVE_CLIENT=clinica_exemplo` (`clients/clinica_exemplo.yaml` + tabela `clinics` no banco)
 * **WhatsApp Oficial (Meta Cloud API v21.0):**
   * **App Meta:** `Bot Clinica` (`2467354040671164`)
   * **Portfólio / WABA (`Botnik`):** `2403700037109139`
@@ -26,30 +26,32 @@
 
 ---
 
-## ✅ Últimas Ações Realizadas (Fases 8 e 9)
+## ✅ Marcos Recentes Concluídos (Fases 9 a 12)
 
-1. **Fase 8 — Endurecimento & Operação de Agência:**
-   * Rate limiter anti-spam em memória (`app/bot/rate_limiter.py`).
-   * Métricas consolidadas (`GET /metrics`, `GET /api/metrics`) e exportação CSV UTF-8 BOM (`GET /leads/export.csv`).
-   * Documentação operacional (`README.md` e `docs/ONBOARDING_CHECKLIST.md`).
-2. **Fase 9 — Migração da Evolution API para API Oficial da Meta:**
-   * Criado [`app/whatsapp/meta.py`](../app/whatsapp/meta.py) (`MetaCloudGateway` herdando `WhatsAppGateway`, com fallback automático do 9º dígito BR para erro `131030` em sandbox e download de áudio em 2 etapas).
-   * Criado [`app/whatsapp/meta_parser.py`](../app/whatsapp/meta_parser.py) (mensagens de texto, botões/listas interativas, áudio com separação `message_id` vs `media_id`, verificação HMAC `X-Hub-Signature-256` e `extract_meta_statuses`).
-   * Atualizados [`app/config.py`](../app/config.py), [`app/whatsapp/factory.py`](../app/whatsapp/factory.py) e [`app/main.py`](../app/main.py) com rotas `GET /webhook/meta`, `POST /webhook/meta` e `GET /admin/meta-debug`.
-   * Validado ponta a ponta no WhatsApp real com número brasileiro (`+55 11 95258-5869`) após resolver: expiração de token temporário (`code=190` -> substituído por Token Permanente de System User), inscrição `POST /{WABA_ID}/subscribed_apps` e bloqueio internacional `130497` (`+1 -> +55`) substituindo o número de teste US pelo chip BR.
-   * Suíte expandida com [`tests/test_whatsapp_meta.py`](../tests/test_whatsapp_meta.py) (**101 testes passando**).
-3. **Migração do Banco de Produção para o Supabase (2026-12-08):**
-   * Após a expiração do PostgreSQL gratuito de 30 dias no Render (`clinic-bot-db`, que causava `Exited with status 3` no `init_db()`), o `DATABASE_URL` em produção foi migrado para o **Supabase** usando **Session Pooler IPv4** (`aws-2-us-east-1.pooler.supabase.com:5432`, usuário `postgres.wcshnhgstlpcxqoaokwd`).
+1. **Fase 9 — API Oficial da Meta (WhatsApp Business Cloud API):**
+   * `MetaCloudGateway` (`app/whatsapp/meta.py`), `meta_parser.py`, `/webhook/meta` e `/admin/meta-debug`.
+   * Validado em produção com número BR `+55 11 95258-5869` e token permanente de System User.
+   * Banco em produção migrado do Render Free Postgres (expiração 30 dias) para **Supabase Session Pooler IPv4**.
+2. **Fase 10 — Fallback Resiliente Gemini & Painel Operacional:**
+   * Cadeia `GEMINI_FALLBACK_MODELS` (`gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`), áudio resiliente e classificação de erros HTTP.
+   * Painel com fila priorizando transbordos, histórico completo, reativação com 1 clique, botão Zerar Memória da IA e filtro Sandbox.
+3. **Fase 11 — Gestão Completa de Clínicas pela Tela & Multi-Tenant:**
+   * Tabela `ClinicModel` no banco (`additional_details`, serviços dinâmicos, importação JSON, editor WYSIWYG em popup).
+   * Roteamento multi-clínica real no `/webhook/meta` por `meta_phone_number_id`.
+4. **Fase 12 — Central de Conhecimento & Roadmap no Admin:**
+   * Criado `app/services/guide_service.py` com whitelist estrita de 7 documentos (`.env` bloqueado), renderizador Markdown XSS-safe, extrator ao vivo de regras/guardrails e linha do tempo visual Fases 1–18.
+   * Adicionadas rotas `GET /dashboard/guide` e `GET /dashboard/guide/doc/{doc_key}` e a 4ª aba **`Guia & Roadmap`** no painel admin.
 
 ---
 
-## 🔍 Pontos Conhecidos & Backlog Sugerido para Próximas Fases
+## 🔍 Backlog Estruturado até Vários Clientes (Fases 13 a 18)
 
-1. **Notificação real de Transbordo (`NotificationService`):** Enviar alerta automático no WhatsApp do responsável da clínica (`notification_phone`) usando `MetaCloudGateway` / template quando houver handoff (`dor/urgência`, `reclamação`, `desconto`, `pedido humano`).
-2. **Suporte a Templates Meta (`131047`):** Se um paciente ficar >24h sem interagir, suportar envio de template aprovado para reengajamento ou avisos.
-3. **Revisão de Segurança do Painel Web:** Proteger rotas administrativas e painel `/` com autenticação antes de ampliar uso por múltiplas clínicas externas.
-4. **Cold Start no Render Free / Keepalive ou Upgrade:** Em plano gratuito, o Render hiberna após inatividade (atrasando a 1ª requisição ~30–50s); monitorar necessidade de plano Starter ou ping leve se aplicável.
-5. **Pausa por Inatividade no Supabase Free (7 dias):** Projetos gratuitos do Supabase pausam após 7 dias seguidos sem nenhuma consulta ao banco; observar que `/health` não acessa o banco (apenas `/`, `/metrics` e webhooks).
+1. **Fase 13 — Segurança, Login & Controle de Acesso:** Autenticação por sessão (Admin Agência vs Clínica isolada), CSRF em HTMX e validação obrigatória de `META_APP_SECRET` (`X-Hub-Signature-256`).
+2. **Fase 14 — Notificações Ativas & Templates Meta (`131047`):** Disparar alertas reais via `MetaCloudGateway` para `notification_phone` em transbordos/leads qualificados e envio de Message Templates após janela de 24h.
+3. **Fase 15 — Agendamento Real, Google Calendar & Lembretes:** Sugestão de horários reais sem alucinação e lembretes automáticos 24h/2h anti-no-show.
+4. **Fase 16 — Infraestrutura Multi-Clientes Robusta:** Token criptografado por clínica (Multi-WABA), mídia/PDF multimodal, fila/rate limit persistidos, purge LGPD agendado, Render Starter (sem cold start) e keepalive Supabase.
+5. **Fase 17 — Portal da Clínica, Chat Humano & Funil ROI:** Resposta humana direto do painel via Meta API, funil Kanban de leads e relatório mensal de ROI.
+6. **Fase 18 — Escala Comercial da Agência:** Custo de tokens Gemini por clínica, planos/cobrança recorrente (Asaas/Stripe), auditoria, alertas de queda, backup automatizado e onboarding self-service.
 
 ---
 
@@ -57,4 +59,4 @@
 
 Ao iniciar uma nova conversa para evoluir o projeto:
 1. O agente deve ler `.planning/STATE.md`, `.planning/ROADMAP.md` e `.planning/PROJECT.md`.
-2. Iniciar na **Phase 1: Discuss** do `/gsd-python-workflow`: perguntar ao usuário quais aprimoramentos deseja priorizar na Fase 10, alinhar requisitos antes de criar `implementation_plan.md` (Phase 2), executar (Phase 3) e verificar com `pytest` + `ruff` + servidor local clicável (Phase 4).
+2. Iniciar na **Phase 1: Discuss** do `/gsd-python-workflow` (por padrão sugerindo a **Fase 13 — Segurança & Login**, ou a fase que o usuário escolher pelo prompt copiado na aba `Guia & Roadmap`).

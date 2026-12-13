@@ -39,7 +39,7 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
 - [x] **Fase 7: Deploy em Produção na Nuvem**
   - [x] Blueprints e configs (`render.yaml`, `Procfile`, `railway.json`, `Dockerfile`)
   - [x] Normalização `postgresql+psycopg://` e driver `psycopg` v3 para Render
-  - [x] Migração do banco de produção para **Supabase** (Session Pooler IPv4 `aws-2-us-east-1.pooler.supabase.com:5432`) após expiração do PostgreSQL Free de 30 dias no Render
+  - [x] Migração do banco de produção para **Supabase** (Session Pooler IPv4 `aws-2-us-east-1.pooler.supabase.com:5432`)
 
 - [x] **Fase 8: Endurecimento e Operação de Agência**
   - [x] Rate limiting em memória (`app/bot/rate_limiter.py`) contra spam/abuso de tokens
@@ -47,22 +47,48 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
   - [x] Documentação operacional (`README.md`) e checklist (`docs/ONBOARDING_CHECKLIST.md`)
 
 - [x] **Fase 9: API Oficial da Meta (WhatsApp Business Cloud API)**
-  - [x] `MetaCloudGateway` (`app/whatsapp/meta.py`) com envio Graph API v21.0, download de mídia em 2 etapas e fallback BR 9º dígito (`131030`)
+  - [x] `MetaCloudGateway` (`app/whatsapp/meta.py`) com envio Graph API v21.0, mídia em 2 etapas e fallback BR (`131030`)
   - [x] `parse_meta_webhook`, `extract_meta_statuses` e `verify_meta_signature` (`app/whatsapp/meta_parser.py`)
-  - [x] Rotas `GET /webhook/meta`, `POST /webhook/meta` e `GET /admin/meta-debug` em `app/main.py`
-  - [x] Factory com seleção automática (`app/whatsapp/factory.py`) e testes completos em `tests/test_whatsapp_meta.py` (101 testes verdes)
+  - [x] Rotas `GET/POST /webhook/meta` e `GET /admin/meta-debug` em `app/main.py`
   - [x] Produção ativa no Render com número brasileiro `+55 11 95258-5869` e token permanente de System User
+
+- [x] **Fase 10: Fallback Resiliente do Gemini & Painel Operacional**
+  - [x] Cadeia configurável de fallback Gemini (`GEMINI_FALLBACK_MODELS`), áudio resiliente e classificação estruturada
+  - [x] Painel HTMX/Tailwind (3 abas iniciais), fila de transbordo, histórico completo, reativação com 1 clique e Zerar Memória da IA
+
+- [x] **Fase 11: Gestão Completa de Clínicas pela Tela & Multi-Tenant**
+  - [x] Persistência de clínicas (`ClinicModel`) no banco com seed idempotente de `clients/*.yaml` e `additional_details`
+  - [x] Cadastro, edição, ativação/pausa, importação JSON e editor popup WYSIWYG 100% pela interface HTMX
+  - [x] Roteamento multi-clínica real no `/webhook/meta` por `meta_phone_number_id` com sessões isoladas
+
+- [x] **Fase 12: Central de Conhecimento, Leitor de Documentos & Linha do Tempo Visual no Admin**
+  - [x] Serviço `app/services/guide_service.py` com whitelist estrita de documentos, renderizador Markdown XSS-safe e extração ao vivo de regras
+  - [x] 4ª aba **`Guia & Roadmap`** (`GET /dashboard/guide` e `GET /dashboard/guide/doc/{doc_key}`) com Visão & Regras, Linha do Tempo Fases 1–18, Leitor de Arquivos e Playbook copiável
 
 ---
 
-## Próximas Fases (Sob `/gsd-python-workflow`)
+## Próximas Fases até Vários Clientes (Sob `/gsd-python-workflow`)
 
-- [x] **Fase 10: Fallback Resiliente do Gemini & Painel Operacional** *(Concluída e enviada para `main`)*
-  - [x] Cadeia configurável de fallback Gemini (`GEMINI_FALLBACK_MODELS`, `gemini-4-hydrogen` / `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`), áudio com fallback, classificação estruturada de erros HTTP e sem multiplicação de retries
-  - [x] Painel operacional HTMX/Tailwind (3 abas: `Operação ao Vivo`, `Leads`, `Clínica & Sandbox`), fila de transbordo, histórico completo, reativação com 1 clique, filtro multi-clínica e isolamento de sessões Sandbox
-  - [x] Cobertura de testes expandida (`tests/test_llm_provider.py`, `tests/test_orchestrator.py`, `tests/test_dashboard.py`) + verificação `pytest` / `ruff` / navegador local
+- [ ] **Fase 13: Segurança, Login & Controle de Acesso** *(Prioridade 1 — Bloqueador de Escala)*
+  - [ ] Login por sessão (Admin Agência vs Usuário Clínica isolado por tenant) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`
+  - [ ] Proteção CSRF nos formulários HTMX e validação obrigatória de `META_APP_SECRET` (`X-Hub-Signature-256`)
 
-- [x] **Fase 11: Gestão Completa de Clínicas pela Tela & Multi-Tenant** *(Concluída e enviada para `main`)*
-  - [x] Persistência de clínicas (`ClinicModel`) no banco (PostgreSQL/Supabase & SQLite) com seed automático idempotente de `clients/*.yaml` e auto-migração de schema (`additional_details`)
-  - [x] Cadastro, edição, ativação/pausa, campo opcional de detalhes adicionais da clínica, serviços dinâmicos e editor popup WYSIWYG (barra em ícones + preview formatado) 100% pela interface HTMX
-  - [x] Roteamento multi-clínica real no `/webhook/meta` por `meta_phone_number_id` usando token permanente global e sessões isoladas por clínica
+- [ ] **Fase 14: Notificações Ativas & Templates Meta (`131047`)** *(Prioridade 2 — Alto ROI)*
+  - [ ] Conectar `NotificationService` ao `MetaCloudGateway` para avisar `notification_phone` em transbordos e leads qualificados
+  - [ ] Suporte a Message Templates (`type="template"`) para reengajamento após janela de 24h (`131047`)
+
+- [ ] **Fase 15: Agendamento Real, Agenda & Lembretes** *(Prioridade 3 — Conversão)*
+  - [ ] Integração Google Calendar / webhook de agenda por clínica para consultar horários reais livres
+  - [ ] Lembretes automáticos 24h e 2h antes da consulta para reduzir faltas (no-show)
+
+- [ ] **Fase 16: Infraestrutura Multi-Clientes Robusta (Multi-WABA, Mídia & Fila)** *(Prioridade 4 — Estabilidade)*
+  - [ ] `meta_access_token` criptografado por clínica para clientes em Portfólios Meta separados
+  - [ ] Processamento e envio de imagens/PDFs, debouncer/rate limit persistidos, purge LGPD automático, Render Starter e keepalive Supabase
+
+- [ ] **Fase 17: Portal da Clínica, Chat Humano no Painel & Funil de ROI** *(Prioridade 5 — Retenção B2B)*
+  - [ ] Resposta humana direto do painel via Meta API sem depender de celular físico
+  - [ ] Funil Kanban de leads e relatório mensal automático de ROI por clínica
+
+- [ ] **Fase 18: Escala Comercial da Agência (Custos, Cobrança & Auditoria)** *(Prioridade 6 — Escala Financeira)*
+  - [ ] Medição de consumo e custo de tokens Gemini por clínica, planos e cobrança recorrente (Asaas/Stripe)
+  - [ ] Logs de auditoria, alertas proativos de erro, backup automatizado e onboarding self-service

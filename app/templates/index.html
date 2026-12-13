@@ -131,6 +131,188 @@
       color: #ffffff;
       border-color: #34d399;
     }
+
+    .guide-prose {
+      color: #cbd5e1;
+      font-size: 0.875rem;
+      line-height: 1.65;
+    }
+
+    .guide-prose h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #ffffff;
+      margin: 0 0 0.75rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    .guide-prose h2 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #6ee7b7;
+      margin: 1.35rem 0 0.55rem;
+    }
+
+    .guide-prose h3 {
+      font-size: 0.9375rem;
+      font-weight: 600;
+      color: #bae6fd;
+      margin: 1rem 0 0.4rem;
+    }
+
+    .guide-prose h4 {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #f1f5f9;
+      margin: 0.75rem 0 0.3rem;
+    }
+
+    .guide-prose p {
+      margin: 0.5rem 0;
+    }
+
+    .guide-prose strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .guide-prose code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8em;
+      background-color: #0f172a;
+      color: #a7f3d0;
+      padding: 0.125rem 0.35rem;
+      border-radius: 0.35rem;
+      border: 1px solid #1e293b;
+    }
+
+    .guide-prose pre {
+      background-color: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 0.75rem;
+      padding: 0.85rem 1rem;
+      overflow-x: auto;
+      margin: 0.75rem 0;
+    }
+
+    .guide-prose pre code {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: #e2e8f0;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    .guide-prose ul,
+    .guide-prose ol {
+      margin: 0.5rem 0 0.75rem;
+      padding-left: 1.25rem;
+    }
+
+    .guide-prose ul {
+      list-style-type: disc;
+    }
+
+    .guide-prose ol {
+      list-style-type: decimal;
+    }
+
+    .guide-prose li {
+      margin: 0.25rem 0;
+    }
+
+    .guide-prose li.guide-task-item {
+      list-style: none;
+      margin-left: -1.1rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+    }
+
+    .guide-prose .guide-check {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.1rem;
+      height: 1.1rem;
+      border-radius: 0.3rem;
+      font-size: 0.7rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 0.2rem;
+    }
+
+    .guide-prose .guide-check-done {
+      background-color: #064e3b;
+      color: #6ee7b7;
+      border: 1px solid #047857;
+    }
+
+    .guide-prose .guide-check-pending {
+      background-color: #0f172a;
+      color: #94a3b8;
+      border: 1px solid #334155;
+    }
+
+    .guide-prose blockquote {
+      margin: 0.75rem 0;
+      padding: 0.65rem 0.95rem;
+      border-left: 3px solid #10b981;
+      background-color: rgba(15, 23, 42, 0.75);
+      border-radius: 0 0.5rem 0.5rem 0;
+      color: #e2e8f0;
+    }
+
+    .guide-prose hr {
+      border: 0;
+      border-top: 1px solid #1e293b;
+      margin: 1rem 0;
+    }
+
+    .guide-prose a {
+      color: #38bdf8;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .guide-prose a:hover {
+      color: #7dd3fc;
+    }
+
+    .guide-prose .guide-table-wrap {
+      overflow-x: auto;
+      margin: 0.75rem 0;
+      border: 1px solid #1e293b;
+      border-radius: 0.75rem;
+    }
+
+    .guide-prose table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+
+    .guide-prose th {
+      background-color: #0f172a;
+      color: #f8fafc;
+      text-align: left;
+      font-weight: 600;
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid #334155;
+    }
+
+    .guide-prose td {
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid #1e293b;
+      color: #cbd5e1;
+      vertical-align: top;
+    }
+
+    .guide-prose tr:last-child td {
+      border-bottom: 0;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-emerald-400 selection:text-slate-950">
@@ -263,6 +445,16 @@
           onclick="switchTab('sandbox')"
           class="tab-btn min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
           Clínica &amp; Sandbox
+        </button>
+        <button
+          id="tab-btn-guia"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-guia"
+          onclick="switchTab('guia')"
+          class="tab-btn min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          Guia &amp; Roadmap
         </button>
       </div>
     </nav>
@@ -550,6 +742,16 @@
       </div>
     </section>
 
+    <!-- ABA 4: Guia, Arquivos & Linha do Tempo -->
+    <section id="panel-guia" role="tabpanel" aria-labelledby="tab-btn-guia" class="hidden">
+      <div id="guide-hub-container">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center space-y-2">
+          <p class="text-sm font-semibold text-white">Carregando Central de Conhecimento &amp; Roadmap...</p>
+          <p class="text-xs text-slate-400">Regras ao vivo, linha do tempo (Fases 1–18), arquivos do projeto e playbook de onboarding.</p>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <!-- Modal/Popup Editor WYSIWYG para Campos da Clinica -->
@@ -810,7 +1012,123 @@
 
   <script>
     const ACTIVE_CLIENT_DEFAULT = "{{ active_client }}";
-    const TAB_ORDER = ["operacao", "leads", "sandbox"];
+    const TAB_ORDER = ["operacao", "leads", "sandbox", "guia"];
+    let guideHubLoaded = false;
+    let activeTimelineStatus = "all";
+
+    function loadGuideHub(force = false) {
+      if (guideHubLoaded && !force) {
+        return;
+      }
+      guideHubLoaded = true;
+      htmx.ajax("GET", "/dashboard/guide", { target: "#guide-hub-container", swap: "innerHTML" });
+    }
+
+    function switchGuideSection(sectionId) {
+      const sections = ["overview", "timeline", "docs", "playbook"];
+      sections.forEach((sec) => {
+        const el = document.getElementById("guide-sec-" + sec);
+        const btn = document.getElementById("guide-subbtn-" + sec);
+        if (!el || !btn) {
+          return;
+        }
+        const active = sec === sectionId;
+        el.classList.toggle("hidden", !active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+        if (active) {
+          btn.classList.remove("bg-slate-950", "text-slate-300", "border", "border-slate-800");
+          btn.classList.add("bg-emerald-700", "text-white");
+        } else {
+          btn.classList.remove("bg-emerald-700", "text-white");
+          btn.classList.add("bg-slate-950", "text-slate-300", "border", "border-slate-800");
+        }
+      });
+    }
+
+    function applyTimelineFilters() {
+      const searchInput = document.getElementById("timeline-search-input");
+      const query = (searchInput ? searchInput.value : "").trim().toLowerCase();
+      document.querySelectorAll(".timeline-phase-item").forEach((item) => {
+        const st = item.getAttribute("data-status") || "";
+        const text = item.getAttribute("data-search") || "";
+        const matchStatus = activeTimelineStatus === "all" || st === activeTimelineStatus;
+        const matchQuery = !query || text.includes(query);
+        item.classList.toggle("hidden", !(matchStatus && matchQuery));
+      });
+      document.querySelectorAll(".timeline-era").forEach((era) => {
+        const visibleItems = era.querySelectorAll(".timeline-phase-item:not(.hidden)").length;
+        era.classList.toggle("hidden", visibleItems === 0);
+      });
+    }
+
+    function filterTimelineStatus(statusVal) {
+      activeTimelineStatus = statusVal || "all";
+      document.querySelectorAll(".tl-filter-btn").forEach((btn) => {
+        const active = btn.getAttribute("data-tl-status") === activeTimelineStatus;
+        if (active) {
+          btn.classList.remove("bg-slate-950", "text-slate-300", "text-sky-200", "text-amber-200", "border", "border-slate-800");
+          btn.classList.add("bg-emerald-700", "text-white");
+        } else {
+          btn.classList.remove("bg-emerald-700", "text-white");
+          btn.classList.add("bg-slate-950", "border", "border-slate-800");
+          const s = btn.getAttribute("data-tl-status");
+          btn.classList.add(s === "current" ? "text-sky-200" : (s === "upcoming" ? "text-amber-200" : "text-slate-300"));
+        }
+      });
+      applyTimelineFilters();
+    }
+
+    function filterTimelineSearch(_query) {
+      applyTimelineFilters();
+    }
+
+    function selectGuideDocButton(activeBtn) {
+      document.querySelectorAll(".guide-doc-btn").forEach((btn) => {
+        const isActive = btn === activeBtn;
+        btn.classList.toggle("bg-emerald-950/50", isActive);
+        btn.classList.toggle("border-emerald-600", isActive);
+        btn.classList.toggle("bg-slate-950", !isActive);
+        btn.classList.toggle("border-slate-800", !isActive);
+      });
+    }
+
+    function filterGuideDocsList(query) {
+      const cleaned = (query || "").trim().toLowerCase();
+      document.querySelectorAll(".guide-doc-nav-item").forEach((item) => {
+        const hay = item.getAttribute("data-doc-search") || "";
+        item.classList.toggle("hidden", Boolean(cleaned) && !hay.includes(cleaned));
+      });
+    }
+
+    function copyGuideText(sourceId, btnEl) {
+      const sourceEl = document.getElementById(sourceId);
+      if (!sourceEl) {
+        return;
+      }
+      const text = sourceEl.value || sourceEl.textContent || "";
+      const originalLabel = btnEl ? btnEl.textContent : "";
+      const markCopied = () => {
+        if (!btnEl) {
+          return;
+        }
+        btnEl.textContent = "Copiado!";
+        setTimeout(() => {
+          btnEl.textContent = originalLabel;
+        }, 1800);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(markCopied).catch(() => {
+          sourceEl.select();
+          document.execCommand("copy");
+          markCopied();
+        });
+        return;
+      }
+      sourceEl.select();
+      document.execCommand("copy");
+      markCopied();
+    }
 
     function switchTab(tabId) {
       TAB_ORDER.forEach((name) => {
@@ -837,6 +1155,9 @@
       if (tabId === "sandbox") {
         initAutoResizeTextareas(document.getElementById("panel-sandbox"));
         syncAllWysiwygPreviews(document.getElementById("panel-sandbox"));
+      }
+      if (tabId === "guia") {
+        loadGuideHub();
       }
     }
 

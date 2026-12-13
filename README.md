@@ -1,6 +1,6 @@
 # 🦷✨ AI WhatsApp Chatbot para Clínicas Estéticas & Odontológicas
 
-> **Plataforma Multi-Clínica (Agency-Grade)** para automação de atendimento, triagem inteligente e qualificação de leads via WhatsApp, construída **100% em Python** (FastAPI + SQLAlchemy + Google Gemini + HTMX + Tailwind CSS + Evolution API v2).
+> **Plataforma Multi-Clínica (Agency-Grade)** para automação de atendimento, triagem inteligente e qualificação de leads via WhatsApp, construída **100% em Python** (FastAPI + SQLAlchemy + Supabase/PostgreSQL + Google Gemini + HTMX + Tailwind CSS + Meta WhatsApp Cloud API).
 
 ---
 
@@ -32,11 +32,11 @@ Diferente de chatbots genéricos de fluxograma ou prompts soltos que "inventam r
 ## 🏗️ Arquitetura e Stack Tecnológica (100% Python)
 
 * **Backend & API:** Python 3.11+, [FastAPI](https://fastapi.tiangolo.com/), Uvicorn, Pydantic v2.
-* **Banco de Dados & ORM:** SQLAlchemy 2.0+ (`SQLite` para desenvolvimento local zero-config e `PostgreSQL` via `psycopg` v3 para produção na nuvem).
-* **Inteligência Artificial:** SDK Oficial `google-genai` (Google Gemini com saídas estruturadas JSON e transcrição de áudio).
-* **Interface Web & Simulador em Tempo Real:** Jinja2 + **HTMX** + **Tailwind CSS** (Zero Node.js / Zero NPM).
-* **Integração WhatsApp:** Conector desacoplado (`WhatsAppGateway`) com suporte nativo à **API Oficial da Meta (WhatsApp Business Cloud API — `MetaCloudGateway`)** e à **Evolution API v2** (`EvolutionGateway`).
-* **Qualidade & Testes:** `pytest` (89 testes automatizados, incluindo uma **Suíte de Avaliação de 22 Cenários Clínicos**) e `ruff`.
+* **Banco de Dados & ORM:** SQLAlchemy 2.0+ (`SQLite` para desenvolvimento local zero-config e `PostgreSQL` no **Supabase** via `psycopg` v3 em produção).
+* **Inteligência Artificial:** SDK Oficial `google-genai` (Google Gemini `gemini-4-hydrogen` com cadeia configurável de fallback, JSON estruturado e transcrição de áudio).
+* **Interface Web, Gestão Multi-Clínica & Central do Projeto:** Jinja2 + **HTMX** + **Tailwind CSS** (Zero Node.js / Zero NPM) com 4 abas: **Operação ao Vivo**, **Leads**, **Clínica & Sandbox** (CRUD no banco + editor WYSIWYG) e **Guia & Roadmap** (documentos do projeto, regras vivas e timeline Fases 1–18).
+* **Integração WhatsApp:** Conector desacoplado (`WhatsAppGateway`) com suporte nativo à **API Oficial da Meta (WhatsApp Business Cloud API — `MetaCloudGateway`)** com roteamento multi-clínica por `meta_phone_number_id` e à **Evolution API v2** (`EvolutionGateway`).
+* **Qualidade & Testes:** `pytest` (incluindo a **Suíte de Avaliação de 22 Cenários Clínicos**, testes de multi-tenant, painel e central de conhecimento) e `ruff`.
 
 ```text
 Chatbots/
@@ -59,9 +59,12 @@ Chatbots/
 │   │   ├── factory.py          # Seletor de provedor (Gemini vs Mock)
 │   │   └── gemini_provider.py  # Integração com Google Gemini API + retry exponencial + áudio
 │   ├── services/
-│   │   └── lead_service.py     # Qualificação de leads, notificações e exportação CSV (UTF-8 BOM)
+│   │   ├── export_service.py   # Exportação CSV (UTF-8 BOM)
+│   │   ├── guide_service.py    # Central de Conhecimento, leitor XSS-safe, regras vivas e roadmap 1-18
+│   │   └── lead_service.py     # Qualificação de leads, notificações e exportação CSV
 │   ├── templates/
-│   │   └── index.html          # Painel Simulador + Dashboard de Leads em tempo real (HTMX + Tailwind)
+│   │   ├── index.html          # Painel 4 Abas (Operação, Leads, Clínica & Sandbox, Guia & Roadmap)
+│   │   └── partials/           # Componentes HTMX modulares (inclui guide_hub e guide_doc_viewer)
 │   ├── whatsapp/
 │   │   ├── base.py             # Contrato abstrato WhatsAppGateway
 │   │   ├── debouncer.py        # Agrupador assíncrono de mensagens picadas
@@ -112,7 +115,9 @@ Acesse no navegador: **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
-| `GET` | `/` | Painel Visual Interativo: Simulador de WhatsApp + Tabela de Leads ao vivo + Botões de Teste de Transbordo. |
+| `GET` | `/` | Painel Admin 4 Abas: Operação ao Vivo, Leads, Clínica & Sandbox e Guia & Roadmap. |
+| `GET` | `/dashboard/guide` | Central de Conhecimento, regras ao vivo, timeline 1–18 e playbook de onboarding. |
+| `GET` | `/dashboard/guide/doc/{doc_key}` | Leitor HTML seguro dos documentos oficiais do projeto. |
 | `GET` | `/health` | Healthcheck da aplicação, banco de dados e clínica carregada (`200 OK`). |
 | `GET` | `/metrics` | KPIs consolidados da agência em JSON (total de conversas, leads completos, taxa de conversão `%`, motivos de transbordo e serviços mais procurados). |
 | `GET` | `/leads/export.csv` | Download imediato da planilha de Leads Qualificados compatível com Microsoft Excel (`UTF-8-SIG`). |
@@ -123,7 +128,7 @@ Acesse no navegador: **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 
 ---
 
-## 🧪 Executando a Suíte de Testes (89 Testes Automatizados)
+## 🧪 Executando a Suíte de Testes Automatizados
 
 Para rodar todos os testes do sistema (incluindo os **22 cenários da Suíte de Avaliação Clínica**, testes de banco de dados, webhook do WhatsApp, deploy e rate limiter):
 

@@ -28,6 +28,13 @@ from app.db.database import SessionLocal, engine, init_db
 from app.db.models import ClinicModel
 from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
+from app.services.guide_service import (
+    build_live_rules_snapshot,
+    build_onboarding_playbook,
+    build_roadmap_timeline,
+    list_guide_documents,
+    load_guide_document,
+)
 from app.services.lead_service import mask_phone
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
@@ -1119,6 +1126,61 @@ def dashboard_clinic_options(
         )
     finally:
         db.close()
+
+
+@app.get("/dashboard/guide", response_class=HTMLResponse)
+def dashboard_guide(request: Request):
+    """Render full interactive Knowledge Hub, live rules, roadmap timeline, and onboarding playbook."""
+    db = SessionLocal()
+    try:
+        repo = ChatbotRepository(db)
+        _ensure_clinics_seeded(repo)
+        clinics = repo.list_clinics()
+        total_clinics = len(clinics)
+        active_clinics = sum(1 for c in clinics if c.is_active)
+    finally:
+        db.close()
+
+    docs = list_guide_documents()
+    try:
+        initial_doc = load_guide_document("state")
+    except (KeyError, FileNotFoundError):
+        initial_doc = None
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/guide_hub.html",
+        context={
+            "runtime": _build_runtime_health(),
+            "total_clinics": total_clinics,
+            "active_clinics": active_clinics,
+            "docs": docs,
+            "initial_doc": initial_doc,
+            "rules": build_live_rules_snapshot(),
+            "timeline": build_roadmap_timeline(),
+            "playbook": build_onboarding_playbook(),
+        },
+    )
+
+
+@app.get("/dashboard/guide/doc/{doc_key}", response_class=HTMLResponse)
+def dashboard_guide_document(request: Request, doc_key: str):
+    """Render a whitelisted project document safely in HTML for the admin knowledge hub."""
+    try:
+        doc = load_guide_document(doc_key)
+    except (KeyError, FileNotFoundError, ValueError):
+        return HTMLResponse(
+            '<div role="alert" class="p-4 rounded-xl bg-rose-950 border border-rose-800 text-xs text-rose-200">'
+            "Documento não encontrado ou fora da lista permitida."
+            "</div>",
+            status_code=404,
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/guide_doc_viewer.html",
+        context={"doc": doc},
+    )
 
 
 @app.post("/chat", response_class=HTMLResponse)
