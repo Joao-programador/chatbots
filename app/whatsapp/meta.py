@@ -2,13 +2,21 @@
 
 import asyncio
 import logging
+import re
+from urllib.parse import urlparse
 
 import httpx
 
+from app.services.lead_service import mask_phone
 from app.whatsapp.base import SendMessageResult, WhatsAppGateway
 from app.whatsapp.evolution import clean_phone_number
 
 logger = logging.getLogger(__name__)
+
+VALID_PHONE_NUMBER_ID_RE = re.compile(r"^\d{5,30}$")
+VALID_MEDIA_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,128}$")
+ALLOWED_META_MEDIA_HOST_SUFFIXES = (".fbsbx.com", ".facebook.com", ".whatsapp.net")
+MAX_META_MEDIA_BYTES = 5 * 1024 * 1024
 
 
 def _brazilian_9th_digit_variant(phone_digits: str) -> str | None:
@@ -69,7 +77,7 @@ class MetaCloudGateway(WhatsAppGateway):
     def _build_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             timeout=self.timeout,
-            follow_redirects=True,
+            follow_redirects=False,
             transport=self.transport,
         )
 
@@ -88,6 +96,8 @@ class MetaCloudGateway(WhatsAppGateway):
 
     async def send_text_message(self, to_phone: str, text: str) -> SendMessageResult:
         """Send plain text message via Meta Cloud API POST /{version}/{phone_number_id}/messages."""
+        if not VALID_PHONE_NUMBER_ID_RE.match(self.phone_number_id):
+            raise ValueError("Invalid Meta phone_number_id.")
         phone_digits = clean_phone_number(to_phone)
         url = f"{self._base_url}/{self.phone_number_id}/messages"
         tried_br_fallback = False
@@ -107,8 +117,8 @@ class MetaCloudGateway(WhatsAppGateway):
                             if variant:
                                 logger.info(
                                     "Meta sandbox erro 131030 para %s; tentando variante BR %s.",
-                                    current_target,
-                                    variant,
+                                    mask_phone(current_target),
+                                    mask_phone(variant),
                                 )
                                 tried_br_fallback = True
                                 current_target = variant
@@ -144,13 +154,13 @@ class MetaCloudGateway(WhatsAppGateway):
             if attempt < self.max_retries:
                 await asyncio.sleep(1.0)
 
-        logger.error("Erro fatal ao enviar mensagem via Meta para %s: %s", phone_digits, last_error_msg)
+        logger.error("Erro fatal ao enviar mensagem via Meta para %s: %s", mask_phone(phone_digits), last_error_msg)
         return SendMessageResult(success=False, error=last_error_msg)
 
     async def fetch_media_bytes(self, media_id: str) -> bytes:
         """Download binary media via Meta Cloud API (two-step: metadata URL lookup + binary fetch)."""
-        if not media_id:
-            raise ValueError("media_id is required to fetch media from Meta Cloud API.")
+        if not media_id or not VALID_MEDIA_ID_RE.match(media_id):
+            raise ValueError("Invalid Meta media_id.")
 
         metadata_url = f"{self._base_url}/{media_id}"
         auth_headers = {"Authorization": f"Bearer {self.access_token}"}
@@ -164,6 +174,24 @@ class MetaCloudGateway(WhatsAppGateway):
             if not download_url:
                 raise ValueError(f"No download URL returned by Meta for media_id={media_id}")
 
+            parsed_url = urlparse(download_url)
+            host = (parsed_url.hostname or "").lower()
+            if parsed_url.scheme != "https" or not any(
+                host == suffix.lstrip(".") or host.endswith(suffix)
+                for suffix in ALLOWED_META_MEDIA_HOST_SUFFIXES
+            ):
+                raise ValueError("Untrusted Meta media download URL.")
+
             media_response = await client.get(download_url, headers=auth_headers)
             media_response.raise_for_status()
+            content_length = (
+                media_response.headers.get("Content-Length")
+                or media_response.headers.get("content-length")
+            )
+            if content_length is not None:
+                content_length_str = str(content_length).strip()
+                if content_length_str.isdigit() and int(content_length_str) > MAX_META_MEDIA_BYTES:
+                    raise ValueError("Meta media exceeds maximum allowed size.")
+            if len(media_response.content) > MAX_META_MEDIA_BYTES:
+                raise ValueError("Meta media exceeds maximum allowed size.")
             return media_response.content

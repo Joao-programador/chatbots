@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import logging
 
+from app.config import settings
 from app.whatsapp.evolution import clean_phone_number
 from app.whatsapp.parser import ParsedWebhookMessage
 
@@ -11,19 +12,20 @@ logger = logging.getLogger(__name__)
 
 
 def verify_meta_signature(raw_body: bytes, signature_header: str | None, app_secret: str) -> bool:
-    """Validate Meta X-Hub-Signature-256 HMAC-SHA256 signature if an app secret is configured."""
-    if not app_secret:
-        return True
-    if not signature_header or not signature_header.startswith("sha256="):
+    """Validate Meta X-Hub-Signature-256 HMAC-SHA256 signature (fail-closed)."""
+    secret = (app_secret or "").strip()
+    if not secret:
+        return False
+    if not signature_header or not signature_header.lower().startswith("sha256="):
         return False
 
     expected_digest = hmac.new(
-        app_secret.encode("utf-8"),
+        secret.encode("utf-8"),
         raw_body,
         hashlib.sha256,
-    ).hexdigest()
-    received_digest = signature_header.split("=", 1)[1].strip()
-    return hmac.compare_digest(expected_digest, received_digest)
+    ).hexdigest().lower()
+    received_digest = signature_header.split("=", 1)[1].strip().lower()
+    return bool(received_digest) and hmac.compare_digest(expected_digest, received_digest)
 
 
 def _extract_message_content(msg: dict) -> tuple[str | None, bool, str | None, str | None]:
@@ -85,6 +87,12 @@ def parse_meta_webhook(payload: dict) -> list[ParsedWebhookMessage]:
     parsed_messages: list[ParsedWebhookMessage] = []
 
     for entry in payload.get("entry", []):
+        configured_waba = (settings.meta_waba_id or "").strip()
+        entry_id = str(entry.get("id") or "").strip()
+        if configured_waba and entry_id != configured_waba:
+            logger.warning("Ignorando evento Meta de WABA não autorizada (entry_id=%s).", entry_id)
+            continue
+
         for change in entry.get("changes", []):
             field = change.get("field")
             if field not in {"messages", "smb_message_echoes"}:
@@ -151,7 +159,11 @@ def extract_meta_statuses(payload: dict) -> list[dict]:
         return []
 
     statuses: list[dict] = []
+    configured_waba = (settings.meta_waba_id or "").strip()
     for entry in payload.get("entry", []):
+        entry_id = str(entry.get("id") or "").strip()
+        if configured_waba and entry_id != configured_waba:
+            continue
         for change in entry.get("changes", []):
             value = change.get("value", {})
             phone_number_id = value.get("metadata", {}).get("phone_number_id")

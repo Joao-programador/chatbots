@@ -73,16 +73,18 @@ Chatbots/
 │   │   ├── meta.py             # Cliente HTTP para API Oficial da Meta (Graph API v21.0)
 │   │   ├── meta_parser.py      # Parser e verificador HMAC para webhooks da Meta Cloud API
 │   │   └── parser.py           # Parser seguro de eventos messages.upsert da Evolution API
+│   ├── auth.py                 # Autenticação via scrypt + sessões DB + CSRF + escopo multi-tenant
 │   ├── config.py               # Variáveis de ambiente tipadas via pydantic-settings
-│   └── main.py                 # Servidor FastAPI, rotas Web, Webhook, Healthcheck e Métricas
+│   └── main.py                 # Servidor FastAPI, rotas Web protegidas, Webhooks assinados, Healthcheck e Métricas
 ├── clients/
 │   └── clinica_exemplo.yaml    # Configuração completa da Clínica Sorriso & Harmonia
 ├── docs/
 │   └── ONBOARDING_CHECKLIST.md # SOP passo a passo para implantar novas clínicas em < 1 hora
-├── tests/                      # 89 testes automatizados (Unitários, Integração e Eval Suite)
-├── Dockerfile                  # Imagem Docker otimizada para produção
+├── scripts/                    # Utilitários CLI (create_user.py, backfill_clinic_ids.py, export_leads.py)
+├── tests/                      # Suíte completa (Unitários, Integração, Segurança Adversarial, Auth/Tenancy e Eval Suite)
 ├── render.yaml                 # Blueprint Infrastructure-as-Code para deploy no Render
-└── requirements.txt            # Dependências Python enxutas
+├── requirements.txt            # Dependências Python de produção com versão exata pinada
+└── requirements-dev.txt        # Dependências de teste e lint (pytest, ruff)
 ```
 
 ---
@@ -93,7 +95,7 @@ Chatbots/
 ```powershell
 python -m venv venv
 .\venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 ### 2. Configurar variáveis de ambiente
@@ -115,15 +117,16 @@ Acesse no navegador: **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
-| `GET` | `/` | Painel Admin 4 Abas: Operação ao Vivo, Leads, Clínica & Sandbox e Guia & Roadmap. |
+| `GET` | `/login` / `POST /login` | Autenticação no painel via cookie `HttpOnly` e sessão persistida no banco (`scrypt`). |
+| `GET` | `/` | Painel Operacional 4 Abas (autenticado): Operação ao Vivo, Leads, Clínica & Sandbox e Guia & Roadmap. |
 | `GET` | `/dashboard/guide` | Central de Conhecimento, regras ao vivo, timeline 1–18 e playbook de onboarding. |
 | `GET` | `/dashboard/guide/doc/{doc_key}` | Leitor HTML seguro dos documentos oficiais do projeto. |
-| `GET` | `/health` | Healthcheck da aplicação, banco de dados e clínica carregada (`200 OK`). |
-| `GET` | `/metrics` | KPIs consolidados da agência em JSON (total de conversas, leads completos, taxa de conversão `%`, motivos de transbordo e serviços mais procurados). |
-| `GET` | `/leads/export.csv` | Download imediato da planilha de Leads Qualificados compatível com Microsoft Excel (`UTF-8-SIG`). |
+| `GET` | `/health` | Healthcheck da aplicação (`{"status": "ok"}` em produção; metadados em desenvolvimento). |
+| `GET` | `/metrics` | KPIs consolidados da agência em JSON (escopados por clínica para operadores). |
+| `GET` | `/leads/export.csv` | Download da planilha de Leads Qualificados (`UTF-8-SIG` + proteção anti-formula injection). |
 | `GET` | `/webhook/meta` | Handshake de verificação da API Oficial da Meta (`hub.challenge`). |
-| `POST` | `/webhook/meta` | Endpoint receptor oficial de mensagens e áudios da Meta WhatsApp Cloud API. |
-| `POST` | `/webhook/evolution` | Endpoint receptor de eventos `MESSAGES_UPSERT` da Evolution API v2 protegido por `WEBHOOK_SECRET`. |
+| `POST` | `/webhook/meta` | Endpoint receptor oficial de mensagens e áudios da Meta com validação obrigatória `X-Hub-Signature-256`. |
+| `POST` | `/webhook/evolution` | Endpoint receptor alternativo da Evolution API v2 via cabeçalho `X-Webhook-Secret` (desabilitado em modo Meta). |
 | `POST` | `/admin/lgpd-cleanup` | Rotina de conformidade LGPD que expurga registros mais antigos que `LGPD_RETENTION_DAYS`. |
 
 ---

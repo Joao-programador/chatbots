@@ -18,6 +18,18 @@ logger = logging.getLogger(__name__)
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_FALLBACK_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-4-hydrogen"]
 TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
+ALLOWED_AUDIO_MIME_TYPES = frozenset(
+    {
+        "audio/ogg",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/wav",
+        "audio/webm",
+        "audio/aac",
+        "audio/amr",
+        "audio/opus",
+    }
+)
 
 
 def _build_model_chain(
@@ -158,7 +170,7 @@ class GeminiProvider(LLMProvider):
     def _call_model(
         self,
         target_model: str,
-        input_content: str,
+        input_content: str | list[dict],
         system_instruction: str,
         response_format: dict | None,
     ) -> str:
@@ -286,14 +298,13 @@ class GeminiProvider(LLMProvider):
         if not messages:
             raise ValueError("No messages provided to generate_response.")
 
-        if len(messages) == 1:
-            input_content = messages[0].content
-        else:
-            turns = []
-            for m in messages:
-                speaker = "Paciente" if m.role == "user" else "Assistente"
-                turns.append(f"{speaker}: {m.content}")
-            input_content = "\n".join(turns)
+        input_content = [
+            {
+                "type": "user_input" if m.role == "user" else "model_output",
+                "content": [{"type": "text", "text": m.content}],
+            }
+            for m in messages
+        ]
 
         response_format = None
         if response_schema:
@@ -318,11 +329,15 @@ class GeminiProvider(LLMProvider):
         if not audio_bytes:
             raise ValueError("Empty audio_bytes received for transcription.")
 
+        base_mime = (mime_type or "").split(";", 1)[0].strip().lower()
+        if base_mime not in ALLOWED_AUDIO_MIME_TYPES:
+            raise ValueError(f"Unsupported audio mime_type: {mime_type!r}")
+
         encoded_audio = base64.b64encode(audio_bytes).decode("utf-8")
         audio_input = [
             {
                 "type": "audio",
-                "mime_type": mime_type,
+                "mime_type": base_mime,
                 "data": encoded_audio,
             },
             {

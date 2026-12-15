@@ -6,7 +6,13 @@ env/
 # Arquivos de ambiente e segredos (NUNCA enviar ao GitHub!)
 .env
 .env.local
+.env.*
+!.env.example
 *.env
+
+# Exportações e dados sensíveis locais
+*.csv
+exports/
 
 # Cache do Python
 __pycache__/

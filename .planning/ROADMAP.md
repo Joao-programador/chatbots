@@ -50,7 +50,7 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
   - [x] `MetaCloudGateway` (`app/whatsapp/meta.py`) com envio Graph API v21.0, mídia em 2 etapas e fallback BR (`131030`)
   - [x] `parse_meta_webhook`, `extract_meta_statuses` e `verify_meta_signature` (`app/whatsapp/meta_parser.py`)
   - [x] Rotas `GET/POST /webhook/meta` e `GET /admin/meta-debug` em `app/main.py`
-  - [x] Produção ativa no Render com número brasileiro `+55 11 95258-5869` e token permanente de System User
+  - [x] Produção ativa no Render com número brasileiro `+55 11` e token permanente de System User
 
 - [x] **Fase 10: Fallback Resiliente do Gemini & Painel Operacional**
   - [x] Cadeia configurável de fallback Gemini (`GEMINI_FALLBACK_MODELS`), áudio resiliente e classificação estruturada
@@ -69,9 +69,9 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
 
 ## Próximas Fases até Vários Clientes (Sob `/gsd-python-workflow`)
 
-- [ ] **Fase 13: Segurança, Login & Controle de Acesso** *(Prioridade 1 — Bloqueador de Escala)*
-  - [ ] Login por sessão (Admin Agência vs Usuário Clínica isolado por tenant) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`
-  - [ ] Proteção CSRF nos formulários HTMX e validação obrigatória de `META_APP_SECRET` (`X-Hub-Signature-256`)
+- [x] **Fase 13: Segurança, Login, CSRF & Controle de Acesso Multi-Tenant** *(Validado localmente; aguardando RLS manual no Supabase + env vars antes do push)*
+  - [x] Login por sessão DB (`scrypt`, Admin Agência vs Operador Clínica com `TenantScope`) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`, `/admin/*`
+  - [x] Proteção CSRF nos formulários/HTMX, validação *fail-closed* de `META_APP_SECRET` (`X-Hub-Signature-256`), hardening de webhooks/guardrails/áudio/WYSIWYG e `/admin/lgpd-cleanup`
 
 - [ ] **Fase 14: Notificações Ativas & Templates Meta (`131047`)** *(Prioridade 2 — Alto ROI)*
   - [ ] Conectar `NotificationService` ao `MetaCloudGateway` para avisar `notification_phone` em transbordos e leads qualificados

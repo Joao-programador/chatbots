@@ -37,7 +37,9 @@ def main():
             return
 
         completed_count = sum(1 for lead in leads if lead.is_complete)
-        output_file = BASE_DIR / "leads_exportados.csv"
+        exports_dir = BASE_DIR / "exports"
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        output_file = exports_dir / "leads_exportados.csv"
 
         export_leads_to_file(leads, output_file)
 

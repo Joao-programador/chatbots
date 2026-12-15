@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.database import Base
@@ -19,7 +19,8 @@ class ConversationModel(Base):
     __tablename__ = "conversations"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    session_id = Column(String(100), unique=True, index=True, nullable=False)
+    session_id = Column(String(160), unique=True, index=True, nullable=False)
+    clinic_id = Column(Integer, ForeignKey("clinics.id", ondelete="RESTRICT"), index=True, nullable=True)
     clinic_name = Column(String(150), index=True, nullable=False)
     user_phone = Column(String(50), index=True, nullable=True)
     status = Column(String(30), default="bot", nullable=False)  # "bot", "human", "opted_out"
@@ -68,6 +69,7 @@ class LeadModel(Base):
     conversation_id = Column(
         Integer, ForeignKey("conversations.id", ondelete="CASCADE"), unique=True, index=True, nullable=False
     )
+    clinic_id = Column(Integer, ForeignKey("clinics.id", ondelete="RESTRICT"), index=True, nullable=True)
     clinic_name = Column(String(150), index=True, nullable=False)
     name = Column(String(150), nullable=True)
     phone = Column(String(50), index=True, nullable=True)
@@ -105,3 +107,51 @@ class ClinicModel(Base):
     is_default = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class UserModel(Base):
+    """Dashboard user account supporting agency_admin and clinic-scoped clinic_operator roles."""
+
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "(role = 'agency_admin' AND clinic_id IS NULL) OR (role = 'clinic_operator' AND clinic_id IS NOT NULL)",
+            name="ck_users_role_clinic_scope",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    username = Column(String(80), unique=True, index=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(30), default="clinic_operator", nullable=False)
+    clinic_id = Column(Integer, ForeignKey("clinics.id", ondelete="RESTRICT"), index=True, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    session_version = Column(Integer, default=1, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    clinic = relationship("ClinicModel")
+    sessions = relationship(
+        "UserSessionModel",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+
+class UserSessionModel(Base):
+    """Persistent server-side session supporting idle/absolute TTL, revocation, and CSRF tokens."""
+
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    csrf_token = Column(String(128), nullable=False)
+    session_version = Column(Integer, default=1, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    absolute_expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user = relationship("UserModel", back_populates="sessions")

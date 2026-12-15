@@ -16,9 +16,13 @@ def normalize_database_url(url: str) -> str:
     """
     cleaned = url.strip()
     if cleaned.startswith("postgres://"):
-        return cleaned.replace("postgres://", "postgresql+psycopg://", 1)
-    if cleaned.startswith("postgresql://") and not cleaned.startswith("postgresql+"):
-        return cleaned.replace("postgresql://", "postgresql+psycopg://", 1)
+        cleaned = cleaned.replace("postgres://", "postgresql+psycopg://", 1)
+    elif cleaned.startswith("postgresql://") and not cleaned.startswith("postgresql+"):
+        cleaned = cleaned.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    if settings.environment == "production" and cleaned.startswith("postgresql+psycopg://") and "sslmode=" not in cleaned:
+        sep = "&" if "?" in cleaned else "?"
+        cleaned = f"{cleaned}{sep}sslmode=require"
     return cleaned
 
 
@@ -57,6 +61,19 @@ def _ensure_schema_migrations(target_engine) -> None:
                 conn.execute(
                     text("ALTER TABLE conversations ADD COLUMN context_reset_msg_id INTEGER NOT NULL DEFAULT 0")
                 )
+        if "clinic_id" not in conv_cols:
+            with target_engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE conversations ADD COLUMN clinic_id INTEGER REFERENCES clinics(id)")
+                )
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_clinic_id ON conversations (clinic_id)"))
+
+    if "leads" in tables:
+        lead_cols = {col["name"] for col in inspector.get_columns("leads")}
+        if "clinic_id" not in lead_cols:
+            with target_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE leads ADD COLUMN clinic_id INTEGER REFERENCES clinics(id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_leads_clinic_id ON leads (clinic_id)"))
 
 
 def init_db(engine_override=None) -> None:

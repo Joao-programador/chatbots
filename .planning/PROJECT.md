@@ -1,6 +1,6 @@
 # PROJECT.md — Bot de Atendimento Clínico via WhatsApp (Agência / SaaS B2B)
 
-> Documento mestre de contexto arquitetural e operacional do projeto. Qualquer nova conversa deve ler este arquivo junto com `.planning/STATE.md` e `.planning/ROADMAP.md` antes de propor mudanças.
+> Documento mestre de contexto arquitetural e operacional do projeto. Qualquer nova conversa deve ler este arquivo junto com `.planning/STATE.md` [[STATE]]  e `.planning/ROADMAP.md` [[ROADMAP]] antes de propor mudanças.
 
 ---
 
@@ -117,7 +117,7 @@ Chatbots/
 
 * **Tokens:** Tokens temporários da tela inicial expiram rápido (`code=190`); usar sempre **Token Permanente de Usuário do Sistema** (`Administrador` com `whatsapp_business_management` e `whatsapp_business_messaging`).
 * **Assinatura do App na WABA:** Sempre garantir que o app esteja inscrito na WABA (`POST /v21.0/{WABA_ID}/subscribed_apps`), caso contrário eventos podem aparecer no painel da Meta sem disparar POST ao servidor.
-* **Restrição Brasil (`130497`):** Portfólios novos usando o número de teste americano `+1 (555)` sofrem bloqueio `130497` ao responder para `+55`. O uso de um número brasileiro real (`+55 11 95258-5869`) resolveu completamente o bloqueio.
+* **Restrição Brasil (`130497`):** Portfólios novos usando o número de teste americano `+1 (555)` sofrem bloqueio `130497` ao responder para `+55`. O uso de um número brasileiro real (`+55 11`) resolveu completamente o bloqueio.
 * **Janela de 24h (`131047`):** Mensagens de texto livre só podem ser enviadas dentro de 24h da última mensagem do cliente para **aquele mesmo número**.
 * **Expiração do Render Free Postgres (30 dias):** O banco gratuito do Render expira após 30 dias, causando loop de crash `Exited with status 3` no `init_db()`. Por isso a produção foi migrada para o **Supabase** (`us-east-1`).
 * **Supabase Session Pooler no Render Free (IPv4 vs IPv6):** A conexão direta do Supabase (`db.<ref>.supabase.co`) usa apenas IPv6 (inacessível no Render Free); usar sempre o **Session Pooler** (`*.pooler.supabase.com:5432`) mantendo o usuário completo com prefixo do projeto (`postgres.<project_ref>`). Evitar Transaction Pooler (`:6543`) com `psycopg` v3 para não conflitar com *prepared statements*.

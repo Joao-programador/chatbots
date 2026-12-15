@@ -60,7 +60,11 @@ class Settings(BaseSettings):
     evolution_api_url: str = "http://localhost:8080"
     evolution_api_key: str = ""
     evolution_instance_name: str = "clinica_instancia"
-    webhook_secret: str = "segredo_para_validar_webhook"
+    webhook_secret: str = Field(default="", description="Shared secret for Evolution webhook authentication")
+    admin_debug_token: str = Field(
+        default="",
+        description="Dedicated token for /admin/meta-debug and administrative automation endpoints",
+    )
 
     # Official Meta WhatsApp Business Cloud API
     meta_access_token: str = Field(default="", description="Meta Graph API Access Token")
@@ -68,13 +72,33 @@ class Settings(BaseSettings):
     meta_waba_id: str = Field(default="", description="Meta WhatsApp Business Account ID")
     meta_verify_token: str = Field(
         default="",
-        description="Token used by Meta GET /webhook/meta challenge verification (falls back to webhook_secret)",
+        description="Token used by Meta GET /webhook/meta challenge verification",
     )
-    meta_app_secret: str = Field(default="", description="Optional Meta App Secret for X-Hub-Signature-256")
+    meta_app_secret: str = Field(
+        default="",
+        description="Meta App Secret required for X-Hub-Signature-256 webhook validation",
+    )
     meta_api_version: str = "v21.0"
 
     # Active Client (name of the YAML file in clients/ without extension)
     active_client: str = "clinica_exemplo"
+
+    # Dashboard Authentication & Sessions (Wave 3)
+    admin_username: str = Field(default="admin", description="Bootstrap agency administrator username")
+    admin_password_hash: str = Field(
+        default="",
+        description="scrypt password hash for bootstrap agency administrator (generated via scripts/create_user.py)",
+    )
+    session_secret_key: str = Field(
+        default="",
+        description="Dedicated secret key for session token signing and server integrity",
+    )
+    lgpd_retention_days: int = Field(
+        default=90,
+        ge=1,
+        le=3650,
+        description="LGPD retention window in days before purging old patient conversations and leads",
+    )
 
     @property
     def client_yaml_path(self) -> Path:

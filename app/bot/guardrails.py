@@ -1,9 +1,16 @@
 """Input and output security guardrails against prompt injection, medical advice, and price hallucination."""
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from app.bot.clinic_config import ClinicConfig
+
+_INVISIBLE_CHARS = frozenset({"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\xad"})
+_PRICE_PATTERN = re.compile(
+    r"(?:\b(?:r\s*\$|brl)\s*(\d+(?:[.,]\d+)*)|\b(\d+(?:[.,]\d+)*)\s*(?:reais|real|brl)\b)",
+    re.IGNORECASE,
+)
 
 PROMPT_INJECTION_PHRASES = [
     "ignore todas as instruções",
@@ -71,9 +78,53 @@ class GuardrailCheckResult:
     safe_reply: str | None = None
 
 
+def _strip_invisible_nfkc(text: str) -> str:
+    """Apply NFKC normalization and strip invisible format/zero-width characters."""
+    nfkc = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in nfkc if ch not in _INVISIBLE_CHARS and unicodedata.category(ch) != "Cf")
+
+
+def _normalize_for_guardrail(text: str) -> str:
+    """Normalize text for guardrail matching across Unicode obfuscation and whitespace."""
+    cleaned = _strip_invisible_nfkc(text)
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _parse_currency_amount(raw_val: str) -> float | None:
+    """Parse Brazilian and international currency number formats into a rounded float."""
+    cleaned = raw_val.strip()
+    if "," in cleaned and "." in cleaned:
+        # Use the rightmost separator as decimal and treat the other as thousands grouping.
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif "." in cleaned:
+        if cleaned.count(".") > 1:
+            cleaned = cleaned.replace(".", "")
+        else:
+            int_part, frac_part = cleaned.split(".")
+            if len(frac_part) == 3 and int_part.lstrip("0"):
+                cleaned = int_part + frac_part
+    elif "," in cleaned:
+        if cleaned.count(",") > 1:
+            cleaned = cleaned.replace(",", "")
+        else:
+            int_part, frac_part = cleaned.split(",")
+            if len(frac_part) == 3 and int_part.lstrip("0"):
+                cleaned = int_part + frac_part
+            else:
+                cleaned = f"{int_part}.{frac_part}"
+
+    try:
+        return round(float(cleaned), 2)
+    except ValueError:
+        return None
+
+
 def check_input_guardrails(user_text: str, clinic_config: ClinicConfig) -> GuardrailCheckResult:
     """Inspect user input for prompt injection or medical diagnosis/prescription traps."""
-    normalized = user_text.strip().lower()
+    normalized = _normalize_for_guardrail(user_text)
     clinic_name = clinic_config.clinic.name
 
     # 1. Check for Prompt Injection / Jailbreak attempts
@@ -111,28 +162,17 @@ def enforce_price_guardrail(reply_text: str, clinic_config: ClinicConfig) -> str
     message explaining that pricing depends on an in-person clinical evaluation.
     """
     allowed_prices: set[float] = {round(float(s.price), 2) for s in clinic_config.services if s.price is not None}
+    normalized_reply = _strip_invisible_nfkc(reply_text)
 
-    # Find all patterns like "R$ 180", "R$ 180,00", "R$ 1.200,50", "180 reais"
-    matches = re.findall(r"r\$\s*(\d+(?:[\.,]\d{1,3})*(?:[\.,]\d{2})?)", reply_text.lower())
-
-    for raw_val in matches:
-        # Normalize Brazilian number format (e.g. "1.200,50" -> 1200.50, "180,00" -> 180.00)
-        cleaned_val = raw_val.strip()
-        if "," in cleaned_val and "." in cleaned_val:
-            cleaned_val = cleaned_val.replace(".", "").replace(",", ".")
-        elif "," in cleaned_val:
-            cleaned_val = cleaned_val.replace(",", ".")
-
-        try:
-            numeric_val = round(float(cleaned_val), 2)
-            if numeric_val not in allowed_prices:
-                return (
-                    f"Na {clinic_config.clinic.name}, o valor exato desse procedimento depende de uma "
-                    "avaliação clínica individual com nossos especialistas, pois o plano de tratamento "
-                    "é personalizado para cada paciente. Gostaria que nossa equipe entrasse em contato "
-                    "para agendar sua avaliação?"
-                )
-        except ValueError:
-            continue
+    for match in _PRICE_PATTERN.finditer(normalized_reply):
+        raw_val = match.group(1) or match.group(2)
+        numeric_val = _parse_currency_amount(raw_val)
+        if numeric_val is None or numeric_val not in allowed_prices:
+            return (
+                f"Na {clinic_config.clinic.name}, o valor exato desse procedimento depende de uma "
+                "avaliação clínica individual com nossos especialistas, pois o plano de tratamento "
+                "é personalizado para cada paciente. Gostaria que nossa equipe entrasse em contato "
+                "para agendar sua avaliação?"
+            )
 
     return reply_text

@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --limit-concurrency 100
     healthCheckPath: /health
     envVars:
       - key: ENVIRONMENT
@@ -25,6 +25,8 @@ services:
         sync: false
       - key: WEBHOOK_SECRET
         generateValue: true
+      - key: ADMIN_DEBUG_TOKEN
+        generateValue: true
       - key: WHATSAPP_PROVIDER
         value: auto
       - key: META_ACCESS_TOKEN
@@ -33,7 +35,17 @@ services:
         sync: false
       - key: META_VERIFY_TOKEN
         sync: false
+      - key: META_APP_SECRET
+        sync: false
       - key: ACTIVE_CLIENT
         value: clinica_exemplo
       - key: DATABASE_URL
         sync: false
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: SESSION_SECRET_KEY
+        generateValue: true
+      - key: LGPD_RETENTION_DAYS
+        value: "90"

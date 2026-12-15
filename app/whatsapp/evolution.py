@@ -7,6 +7,7 @@ import re
 
 import httpx
 
+from app.services.lead_service import mask_phone
 from app.whatsapp.base import SendMessageResult, WhatsAppGateway
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ class EvolutionGateway(WhatsAppGateway):
                     await asyncio.sleep(1.0)
 
         error_msg = str(last_error) if last_error else "Erro desconhecido ao enviar mensagem"
-        logger.error("Erro fatal ao enviar mensagem para %s: %s", phone_digits, error_msg)
+        logger.error("Erro fatal ao enviar mensagem para %s: %s", mask_phone(phone_digits), error_msg)
         return SendMessageResult(success=False, error=error_msg)
 
     async def fetch_media_bytes(self, message_id: str) -> bytes:

@@ -1,15 +1,7 @@
 """Phase 12: Automated tests for Knowledge Hub, XSS-safe Markdown renderer, secret redaction, and Phases 1-18 timeline."""
 
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-import app.main as main_module
-from app.bot.orchestrator import ConversationOrchestrator
 from app.config import settings
-from app.db.models import Base
-from app.llm.base import MockLLMProvider
 from app.services.guide_service import (
     GUIDE_DOC_SPECS,
     build_live_rules_snapshot,
@@ -18,29 +10,13 @@ from app.services.guide_service import (
     load_guide_document,
     render_markdown_safe,
 )
+from tests.conftest import build_isolated_auth_app
 
 
 def _isolated_client(monkeypatch):
-    """Create an isolated TestClient with in-memory SQLite and MockLLMProvider."""
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-    monkeypatch.setattr(main_module, "SessionLocal", TestingSession)
-    monkeypatch.setattr(main_module, "engine", engine)
-
-    orch = ConversationOrchestrator(
-        llm_provider=MockLLMProvider(),
-        session_factory=TestingSession,
-    )
-    monkeypatch.setattr(main_module, "web_orchestrator", orch)
-    monkeypatch.setitem(main_module._clinic_orchestrators, "clinica_exemplo", orch)
-
-    return TestClient(main_module.app)
+    """Create an isolated TestClient with in-memory SQLite, MockLLMProvider, and admin session."""
+    client, _, _ = build_isolated_auth_app(monkeypatch)
+    return client
 
 
 def test_render_markdown_safe_blocks_xss_and_unsafe_links():
@@ -114,6 +90,9 @@ def test_local_only_security_docs_hidden_in_production(monkeypatch):
         assert "Somente local" in resp_dev.text
 
     monkeypatch.setattr(settings, "environment", "production")
+    dev_cookie = client.cookies.get("clinic_session")
+    if dev_cookie:
+        client.cookies.set("__Host-clinic_session", dev_cookie)
     prod_keys = [d["key"] for d in list_guide_documents()]
     for lk in local_keys:
         assert lk not in prod_keys

@@ -1,0 +1,124 @@
+<div class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
+    <div>
+      <h2 class="text-base font-semibold text-white">Usuários do Painel (Agência & Clínicas)</h2>
+      <p class="text-xs text-slate-300">
+        Crie operadores vinculados a uma clínica específica ou administradores da agência.
+      </p>
+    </div>
+    <span id="users-loading" class="htmx-indicator text-xs text-emerald-300">Processando...</span>
+  </div>
+
+  {% if status_message %}
+  <div role="status" class="p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
+    {{ status_message }}
+  </div>
+  {% endif %}
+
+  {% if error_message %}
+  <div role="alert" class="p-3 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">
+    {{ error_message }}
+  </div>
+  {% endif %}
+
+  <form
+    hx-post="/admin/users"
+    hx-target="#admin-users-panel"
+    hx-swap="innerHTML"
+    hx-indicator="#users-loading"
+    class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+    <div class="md:col-span-3 space-y-1">
+      <label class="block text-[11px] font-medium text-slate-300">Usuário</label>
+      <input
+        type="text"
+        name="username"
+        required
+        placeholder="ex: clinica_sorriso"
+        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+    </div>
+
+    <div class="md:col-span-3 space-y-1">
+      <label class="block text-[11px] font-medium text-slate-300">Senha (mín. 10 caract.)</label>
+      <input
+        type="password"
+        name="password"
+        required
+        minlength="10"
+        placeholder="Senha forte"
+        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+    </div>
+
+    <div class="md:col-span-2 space-y-1">
+      <label class="block text-[11px] font-medium text-slate-300">Papel</label>
+      <select
+        name="role"
+        class="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        <option value="clinic_operator">Operador Clínica</option>
+        <option value="agency_admin">Agência Admin</option>
+      </select>
+    </div>
+
+    <div class="md:col-span-2 space-y-1">
+      <label class="block text-[11px] font-medium text-slate-300">Clínica (se operador)</label>
+      <select
+        name="clinic_id"
+        class="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        <option value="">— Nenhuma —</option>
+        {% for c in clinics %}
+        <option value="{{ c.id }}">{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="md:col-span-2">
+      <button
+        type="submit"
+        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+        Criar Usuário
+      </button>
+    </div>
+  </form>
+
+  {% if users %}
+  <ul class="space-y-2" role="list">
+    {% for u in users %}
+    <li class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div class="space-y-0.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-white">{{ u.username }}</span>
+          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-slate-800 text-slate-200 border border-slate-700">
+            {{ "Agência Admin" if u.role == "agency_admin" else "Operador Clínica" }}
+          </span>
+          {% if u.is_active %}
+          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">Ativo</span>
+          {% else %}
+          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-rose-950 text-rose-300 border border-rose-800">Desativado</span>
+          {% endif %}
+        </div>
+        <p class="text-[11px] text-slate-400">
+          {% if u.clinic %}
+          Clínica: <span class="text-slate-200">{{ u.clinic.name }}</span> ({{ u.clinic.slug }})
+          {% else %}
+          Acesso global multi-clínicas
+          {% endif %}
+        </p>
+      </div>
+
+      {% if current_user_id != u.id %}
+      <button
+        type="button"
+        hx-post="/admin/users/{{ u.id }}/toggle-active"
+        hx-target="#admin-users-panel"
+        hx-swap="innerHTML"
+        hx-indicator="#users-loading"
+        class="min-h-[34px] px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 cursor-pointer">
+        {{ "Desativar" if u.is_active else "Reativar" }}
+      </button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-xs text-slate-400">Nenhum usuário cadastrado no banco.</p>
+  {% endif %}
+</div>

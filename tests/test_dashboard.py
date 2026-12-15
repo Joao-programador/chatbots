@@ -1,40 +1,15 @@
 """Phase 10: Automated tests for operational dashboard, conversation queue, reactivation, and multi-clinic helpers."""
 
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-import app.main as main_module
 from app.bot.clinic_config import list_available_clinics, load_clinic_by_slug
-from app.bot.orchestrator import ConversationOrchestrator
 from app.bot.schemas import LeadFields
-from app.db.models import Base
 from app.db.repository import ChatbotRepository
-from app.llm.base import MockLLMProvider
+from tests.conftest import build_isolated_auth_app
 
 
 def _isolated_client(monkeypatch):
-    """Configure an isolated in-memory SQLite DB and MockLLMProvider for dashboard tests."""
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-    monkeypatch.setattr(main_module, "SessionLocal", TestingSession)
-    monkeypatch.setattr(main_module, "engine", engine)
-
-    orch = ConversationOrchestrator(
-        llm_provider=MockLLMProvider(),
-        session_factory=TestingSession,
-    )
-    monkeypatch.setattr(main_module, "web_orchestrator", orch)
-    monkeypatch.setitem(main_module._clinic_orchestrators, "clinica_exemplo", orch)
-
-    return TestClient(main_module.app), TestingSession, orch
+    """Configure an isolated in-memory SQLite DB, MockLLMProvider, and admin session for dashboard tests."""
+    return build_isolated_auth_app(monkeypatch)
 
 
 def test_list_and_load_clinic_by_slug_security():

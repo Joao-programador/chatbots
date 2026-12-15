@@ -227,7 +227,8 @@ async def test_meta_gateway_fetch_media_bytes():
     assert audio_bytes == b"OGG_BINARY_AUDIO_DATA"
 
 
-def test_parse_meta_webhook_text_and_audio_and_statuses():
+def test_parse_meta_webhook_text_and_audio_and_statuses(monkeypatch):
+    monkeypatch.setattr(settings, "meta_waba_id", "")
     # 1. Text
     parsed_text = parse_meta_webhook(_sample_meta_text_payload())
     assert len(parsed_text) == 1
@@ -307,7 +308,7 @@ def test_verify_meta_signature():
     assert verify_meta_signature(raw_body, valid_sig, secret) is True
     assert verify_meta_signature(raw_body, "sha256=deadbeef", secret) is False
     assert verify_meta_signature(raw_body, None, secret) is False
-    assert verify_meta_signature(raw_body, None, "") is True
+    assert verify_meta_signature(raw_body, None, "") is False
 
 
 def test_factory_provider_selection(monkeypatch):
@@ -359,8 +360,10 @@ def _setup_test_orchestrator():
 
 
 def test_meta_webhook_get_verification_and_post_flow(monkeypatch):
+    app_secret = "meu_app_secret_meta_teste"
     monkeypatch.setattr(settings, "meta_verify_token", "meu_token_meta_seguro")
-    monkeypatch.setattr(settings, "meta_app_secret", "")
+    monkeypatch.setattr(settings, "meta_app_secret", app_secret)
+    monkeypatch.setattr(settings, "meta_waba_id", "")
 
     mock_gw = MockWhatsAppGateway()
     mock_gw.mock_media["media_ogg_999"] = b"FAKE_AUDIO_BYTES"
@@ -396,7 +399,13 @@ def test_meta_webhook_get_verification_and_post_flow(monkeypatch):
     assert resp_bad.status_code == 403
 
     # 3. Inbound text message triggers orchestrator and sends reply via gateway
-    resp_post = client.post("/webhook/meta", json=_sample_meta_text_payload())
+    text_body = json.dumps(_sample_meta_text_payload()).encode("utf-8")
+    text_sig = "sha256=" + hmac.new(app_secret.encode("utf-8"), text_body, hashlib.sha256).hexdigest()
+    resp_post = client.post(
+        "/webhook/meta",
+        content=text_body,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": text_sig},
+    )
     assert resp_post.status_code == 200
     assert resp_post.json()["status"] == "ok"
     assert len(mock_gw.sent_messages) == 1
@@ -405,17 +414,28 @@ def test_meta_webhook_get_verification_and_post_flow(monkeypatch):
     assert "R$ 180,00" in text_sent
 
     # 4. Inbound audio message downloads by media_id (not wamid), transcribes and replies
-    resp_audio = client.post("/webhook/meta", json=_sample_meta_audio_payload())
+    audio_body = json.dumps(_sample_meta_audio_payload()).encode("utf-8")
+    audio_sig = "sha256=" + hmac.new(app_secret.encode("utf-8"), audio_body, hashlib.sha256).hexdigest()
+    resp_audio = client.post(
+        "/webhook/meta",
+        content=audio_body,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": audio_sig},
+    )
     assert resp_audio.status_code == 200
     assert len(mock_gw.sent_messages) == 2
 
     # 5. Status update is ignored cleanly
-    resp_status = client.post(
-        "/webhook/meta",
-        json={
+    status_body = json.dumps(
+        {
             "object": "whatsapp_business_account",
             "entry": [{"changes": [{"field": "messages", "value": {"statuses": [{"status": "read"}]}}]}],
-        },
+        }
+    ).encode("utf-8")
+    status_sig = "sha256=" + hmac.new(app_secret.encode("utf-8"), status_body, hashlib.sha256).hexdigest()
+    resp_status = client.post(
+        "/webhook/meta",
+        content=status_body,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": status_sig},
     )
     assert resp_status.status_code == 200
     assert resp_status.json()["status"] == "ignored"
@@ -434,9 +454,12 @@ def test_meta_webhook_rejects_invalid_hmac_signature(monkeypatch):
 
 
 def test_extract_meta_statuses_and_meta_debug_endpoint(monkeypatch):
+    app_secret = "segredo_app_meta_debug"
+    admin_token = "admin_debug_token_123"
     monkeypatch.setattr(settings, "meta_verify_token", "segredo_debug")
-    monkeypatch.setattr(settings, "webhook_secret", "segredo_debug")
-    monkeypatch.setattr(settings, "meta_app_secret", "")
+    monkeypatch.setattr(settings, "admin_debug_token", admin_token)
+    monkeypatch.setattr(settings, "meta_app_secret", app_secret)
+    monkeypatch.setattr(settings, "meta_waba_id", "")
 
     status_payload = {
         "object": "whatsapp_business_account",
@@ -471,8 +494,26 @@ def test_extract_meta_statuses_and_meta_debug_endpoint(monkeypatch):
     resp_unauth = client.get("/admin/meta-debug")
     assert resp_unauth.status_code == 401
 
-    client.post("/webhook/meta", json=status_payload)
-    resp_debug = client.get("/admin/meta-debug", params={"secret": "segredo_debug"})
+    resp_query = client.get("/admin/meta-debug", params={"secret": admin_token})
+    assert resp_query.status_code == 401
+
+    status_bytes = json.dumps(status_payload).encode("utf-8")
+    status_sig = "sha256=" + hmac.new(app_secret.encode("utf-8"), status_bytes, hashlib.sha256).hexdigest()
+    resp_webhook = client.post(
+        "/webhook/meta",
+        content=status_bytes,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": status_sig},
+    )
+    assert resp_webhook.status_code == 200
+
+    resp_debug = client.get("/admin/meta-debug", headers={"X-Admin-Token": admin_token})
     assert resp_debug.status_code == 200
     data = resp_debug.json()
     assert any(ev.get("kind") == "meta_status" and ev.get("status") == "failed" for ev in data["recent_events"])
+
+
+def test_parse_meta_webhook_ignores_unauthorized_waba(monkeypatch):
+    monkeypatch.setattr(settings, "meta_waba_id", "999888777666555")
+    assert parse_meta_webhook(_sample_meta_text_payload()) == []
+    monkeypatch.setattr(settings, "meta_waba_id", "1476964065498133")
+    assert len(parse_meta_webhook(_sample_meta_text_payload())) == 1

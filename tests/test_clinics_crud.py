@@ -1,5 +1,7 @@
 """Phase 11: Automated tests for DB-persisted clinics CRUD via UI and multi-tenant Meta routing."""
 
+import hashlib
+import hmac
 import json
 
 import httpx
@@ -18,10 +20,11 @@ from app.db.repository import ChatbotRepository
 from app.llm.base import MockLLMProvider
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.meta import MetaCloudGateway
+from tests.conftest import login_as_test_user
 
 
 def _setup_isolated_app(monkeypatch):
-    """Create isolated in-memory SQLite DB wired into FastAPI app + orchestrator."""
+    """Create isolated in-memory SQLite DB wired into FastAPI app + orchestrator + admin session."""
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -40,7 +43,14 @@ def _setup_isolated_app(monkeypatch):
     monkeypatch.setattr(main_module, "web_orchestrator", orch)
     monkeypatch.setattr(main_module, "_clinic_orchestrators", {"clinica_exemplo": orch})
 
-    return TestClient(main_module.app), TestingSession, orch
+    client = TestClient(main_module.app)
+    db = TestingSession()
+    try:
+        login_as_test_user(client, db)
+    finally:
+        db.close()
+
+    return client, TestingSession, orch
 
 
 def test_sync_yaml_clinics_to_db_idempotent_and_preserves_ui_edits(monkeypatch):
@@ -194,7 +204,9 @@ def test_create_edit_toggle_and_simulate_db_clinic_via_ui(monkeypatch):
 def test_multi_tenant_meta_webhook_routing_and_outbound_phone_id(monkeypatch):
     """Inbound Meta webhooks route to different clinics by phone_number_id and reply using each clinic's ID."""
     client, TestingSession, _ = _setup_isolated_app(monkeypatch)
-    monkeypatch.setattr(settings, "meta_app_secret", "")
+    app_secret = "meta_secret_crud_routing"
+    monkeypatch.setattr(settings, "meta_app_secret", app_secret)
+    monkeypatch.setattr(settings, "meta_waba_id", "")
     monkeypatch.setattr(main_module, "debouncer", MessageDebouncer(delay_seconds=0))
 
     # LLM replies echoing clinic name extracted from system_instruction
@@ -289,8 +301,21 @@ def test_multi_tenant_meta_webhook_routing_and_outbound_phone_id(monkeypatch):
             ],
         }
 
-    r1 = client.post("/webhook/meta", json=_meta_payload("111000", "wamid.in.1"))
-    r2 = client.post("/webhook/meta", json=_meta_payload("222000", "wamid.in.2"))
+    body_1 = json.dumps(_meta_payload("111000", "wamid.in.1")).encode("utf-8")
+    sig_1 = "sha256=" + hmac.new(app_secret.encode("utf-8"), body_1, hashlib.sha256).hexdigest()
+    body_2 = json.dumps(_meta_payload("222000", "wamid.in.2")).encode("utf-8")
+    sig_2 = "sha256=" + hmac.new(app_secret.encode("utf-8"), body_2, hashlib.sha256).hexdigest()
+
+    r1 = client.post(
+        "/webhook/meta",
+        content=body_1,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": sig_1},
+    )
+    r2 = client.post(
+        "/webhook/meta",
+        content=body_2,
+        headers={"Content-Type": "application/json", "X-Hub-Signature-256": sig_2},
+    )
 
     assert r1.status_code == 200
     assert r2.status_code == 200
@@ -308,7 +333,7 @@ def test_multi_tenant_meta_webhook_routing_and_outbound_phone_id(monkeypatch):
         convs = db.query(ConversationModel).order_by(ConversationModel.id.asc()).all()
         assert len(convs) == 2
         assert convs[0].clinic_name == "Clínica Sorriso & Estética"
-        assert convs[0].session_id == "5511999990001"
+        assert convs[0].session_id == "clinica_exemplo:5511999990001"
         assert convs[1].clinic_name == "Clínica B Estética"
         assert convs[1].session_id == "clinica_b:5511999990001"
     finally:

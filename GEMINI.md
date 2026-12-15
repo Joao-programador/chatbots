@@ -4,8 +4,8 @@ Este projeto opera no modo **`/gsd-python-workflow`**.
 
 ## 1. Leitura Obrigatória ao Iniciar Nova Conversa
 Antes de propor mudanças, responder "o que fazemos agora?" ou editar código, leia nesta ordem:
-1. `.planning/STATE.md` — estado atual do projeto, URLs de produção e backlog imediato.
-2. `.planning/ROADMAP.md` — histórico de fases concluídas (Fases 1–9) e próximas etapas.
+1. `.planning/STATE.md` — estado atual do projeto, URLs de produção e backlog imediato. Este deve ser lido antes de cada ação.
+2. `.planning/ROADMAP.md` — histórico de fases concluídas e próximas etapas.
 3. `.planning/PROJECT.md` — arquitetura, rotas, guardrails e lições aprendidas (Meta Cloud API).
 
 ## 2. Fluxo de Execução (`/gsd-python-workflow`)

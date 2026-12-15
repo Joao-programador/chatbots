@@ -204,29 +204,50 @@ async def test_debouncer_burst_aggregation():
     assert last_id == "id_3"
 
 
+    # Duplicate external_message_id within burst is ignored and concatenated cleanly once
+    await debouncer_inst.add_message(phone, "Oi!", "id_dup", mock_flush)
+    await debouncer_inst.add_message(phone, "Oi!", "id_dup", mock_flush)
+    await asyncio.sleep(0.22)
+    assert len(flushed_results) == 2
+    assert flushed_results[1][1] == "Oi!"
+
+
 # ============================================================================
 # 3. WEBHOOK ENDPOINT INTEGRATION TESTS
 # ============================================================================
 
 
-def test_webhook_unauthorized_without_secret():
+def test_webhook_unauthorized_without_secret(monkeypatch):
     """Test that POST /webhook/evolution rejects requests without valid secret."""
+    monkeypatch.setattr(settings, "whatsapp_provider", "evolution")
+    monkeypatch.setattr(settings, "webhook_secret", "segredo_evo_teste")
     response = client.post("/webhook/evolution", json={"event": "messages.upsert"})
     assert response.status_code == 401
 
 
-def test_webhook_accepts_valid_secret_query():
-    """Test that POST /webhook/evolution passes authentication with ?secret=..."""
-    response = client.post(
+def test_webhook_rejects_query_secret_and_accepts_header_secret(monkeypatch):
+    """Test that POST /webhook/evolution rejects ?secret= query param and accepts X-Webhook-Secret header."""
+    monkeypatch.setattr(settings, "whatsapp_provider", "evolution")
+    monkeypatch.setattr(settings, "webhook_secret", "segredo_evo_teste")
+    resp_query = client.post(
         f"/webhook/evolution?secret={settings.webhook_secret}",
+        json={"event": "messages.upsert", "data": {}},
+    )
+    assert resp_query.status_code == 401
+
+    response = client.post(
+        "/webhook/evolution",
+        headers={"X-Webhook-Secret": "segredo_evo_teste"},
         json={"event": "messages.upsert", "data": {}},
     )
     assert response.status_code == 200
     assert response.json()["status"] == "ignored"
 
 
-def test_webhook_staff_intervention_from_me():
+def test_webhook_staff_intervention_from_me(monkeypatch):
     """Test that when fromMe=True, webhook records staff message and pauses bot."""
+    monkeypatch.setattr(settings, "whatsapp_provider", "evolution")
+    monkeypatch.setattr(settings, "webhook_secret", "segredo_evo_teste")
     payload = {
         "event": "messages.upsert",
         "instance": "clinica_instancia",
@@ -242,7 +263,8 @@ def test_webhook_staff_intervention_from_me():
         },
     }
     response = client.post(
-        f"/webhook/evolution?secret={settings.webhook_secret}",
+        "/webhook/evolution",
+        headers={"X-Webhook-Secret": "segredo_evo_teste"},
         json=payload,
     )
     assert response.status_code == 200

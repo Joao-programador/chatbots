@@ -87,7 +87,9 @@ Toda a inteligência da clínica fica isolada em um único arquivo na pasta `cli
   | `META_ACCESS_TOKEN` | Token Permanente de Usuário do Sistema (Meta Business Suite, nunca usar o token temporário de 1h!) |
   | `META_PHONE_NUMBER_ID` | ID do número brasileiro (`+55`) cadastrado na Meta *(nunca usar o `+1 555` americano em produção no Brasil para evitar erro `130497`)* |
   | `META_VERIFY_TOKEN` | Senha forte para o desafio do webhook (ex: `segredo_clinica_2026`) |
-  | `WEBHOOK_SECRET` | Mesmo segredo (ou chave dedicada para `/admin/meta-debug` e `/webhook/evolution`) |
+  | `META_APP_SECRET` | **Obrigatório:** Chave secreta do aplicativo no painel da Meta para validar `X-Hub-Signature-256` |
+  | `ADMIN_DEBUG_TOKEN` | Token dedicado para diagnóstico administrativo via cabeçalho `X-Admin-Token` |
+  | `WEBHOOK_SECRET` | Segredo dedicado caso utilize o gateway alternativo Evolution API (`X-Webhook-Secret`) |
 
 - [ ] **3.3. Cadastrar o Número Brasileiro e Permissões na Meta:**
   1. No **Gerenciador do WhatsApp / Meta Business Suite**, cadastre um número `+55` livre (sem WhatsApp ativo no aparelho) e valide por SMS/chamada até o status ficar **`CONNECTED`**.
@@ -103,7 +105,7 @@ Toda a inteligência da clínica fica isolada em um único arquivo na pasta `cli
   * Confirme também que o app está inscrito na WABA (`POST /v21.0/{WABA_ID}/subscribed_apps` ➔ `{"success": true}`).
   * Valide em `https://<seu-servico>.onrender.com/health` que `"whatsapp_provider"` retorna `"MetaCloudGateway"`.
 
-*(Alternativa legada: caso utilize Evolution API v2, configure `WHATSAPP_PROVIDER=evolution`, `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME` e aponte para `/webhook/evolution?secret=<WEBHOOK_SECRET>`.)*
+*(Alternativa legada: caso utilize Evolution API v2, configure `WHATSAPP_PROVIDER=evolution`, `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME`, `WEBHOOK_SECRET` e envie o segredo exclusivamente via cabeçalho `X-Webhook-Secret` ou `apikey` para `/webhook/evolution`.)*
 
 ---
 

@@ -1,10 +1,11 @@
 """Repository layer encapsulating database access, idempotency, and LGPD retention."""
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import case, func, not_, or_
+from sqlalchemy import and_, case, false, func, not_, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.bot.clinic_config import (
@@ -18,6 +19,22 @@ from app.bot.schemas import LeadFields
 from app.db.models import ClinicModel, ConversationModel, LeadModel, MessageModel, utc_now
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TenantScope:
+    """Authorization scope binding dashboard queries to an authenticated role and optional clinic."""
+
+    role: str = "agency_admin"
+    clinic_id: int | None = None
+    clinic_slug: str | None = None
+    clinic_name: str | None = None
+    user_id: int | None = None
+
+    @property
+    def is_admin(self) -> bool:
+        """Return True when the authenticated session belongs to an agency administrator."""
+        return self.role == "agency_admin"
 
 
 def is_sandbox_session(session_id: str | None) -> bool:
@@ -41,41 +58,100 @@ def _non_sandbox_condition():
 class ChatbotRepository:
     """Central repository for managing conversations, messages, and leads in the database."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, scope: TenantScope | None = None):
         self.db = db
+        self.scope = scope
+
+    def _scope_conv_query(self, query):
+        """Restrict conversation queries to the authorized tenant when scoped as clinic_operator."""
+        if self.scope is None or self.scope.is_admin:
+            return query
+        if self.scope.clinic_id is None:
+            return query.filter(false())
+        return query.filter(
+            or_(
+                ConversationModel.clinic_id == self.scope.clinic_id,
+                and_(
+                    ConversationModel.clinic_id.is_(None),
+                    ConversationModel.clinic_name == (self.scope.clinic_name or ""),
+                ),
+            )
+        )
+
+    def _scope_lead_query(self, query):
+        """Restrict lead queries to the authorized tenant when scoped as clinic_operator."""
+        if self.scope is None or self.scope.is_admin:
+            return query
+        if self.scope.clinic_id is None:
+            return query.filter(false())
+        return query.filter(
+            or_(
+                LeadModel.clinic_id == self.scope.clinic_id,
+                and_(
+                    LeadModel.clinic_id.is_(None),
+                    LeadModel.clinic_name == (self.scope.clinic_name or ""),
+                ),
+            )
+        )
+
+    def _resolve_clinic_id(self, clinic_name: str, explicit_clinic_id: int | None = None) -> int | None:
+        """Resolve relational clinic_id without risking ambiguity across duplicate clinic names."""
+        if explicit_clinic_id is not None:
+            return explicit_clinic_id
+        matches = self.db.query(ClinicModel.id).filter(ClinicModel.name == clinic_name).limit(2).all()
+        if len(matches) == 1:
+            return matches[0][0]
+        return None
+
+    def get_conversation_by_session(self, session_id: str) -> ConversationModel | None:
+        """Fetch an existing conversation by session_id within current tenant scope."""
+        query = self.db.query(ConversationModel).filter(ConversationModel.session_id == session_id)
+        return self._scope_conv_query(query).first()
 
     def get_or_create_conversation(
         self,
         session_id: str,
         clinic_name: str,
         user_phone: str | None = None,
+        clinic_id: int | None = None,
     ) -> ConversationModel:
-        """Find an existing conversation by session_id or create a new one."""
+        """Find an existing conversation by session_id or create a new one with dual-written clinic_id."""
+        resolved_clinic_id = self._resolve_clinic_id(clinic_name, clinic_id)
         conv = self.db.query(ConversationModel).filter(ConversationModel.session_id == session_id).first()
 
-        if not conv:
-            conv = ConversationModel(
-                session_id=session_id,
-                clinic_name=clinic_name,
-                user_phone=user_phone,
-                status="bot",
-            )
-            self.db.add(conv)
-            self.db.commit()
-            self.db.refresh(conv)
+        if conv:
+            if conv.clinic_id is None and resolved_clinic_id is not None:
+                conv.clinic_id = resolved_clinic_id
+                if conv.lead and conv.lead.clinic_id is None:
+                    conv.lead.clinic_id = resolved_clinic_id
+                self.db.commit()
+                self.db.refresh(conv)
+            return conv
 
-            # Create associated empty lead
-            lead = LeadModel(
-                conversation_id=conv.id,
-                clinic_name=clinic_name,
-                phone=user_phone,
-                phone_confirmed=False,
-                is_complete=False,
-                team_notified=False,
-            )
-            self.db.add(lead)
-            self.db.commit()
-            self.db.refresh(conv)
+        conv = ConversationModel(
+            session_id=session_id,
+            clinic_id=resolved_clinic_id,
+            clinic_name=clinic_name,
+            user_phone=user_phone,
+            status="bot",
+        )
+        self.db.add(conv)
+        self.db.commit()
+        self.db.refresh(conv)
+
+        # Create associated empty lead
+        lead = LeadModel(
+            conversation_id=conv.id,
+            clinic_id=resolved_clinic_id,
+            clinic_name=clinic_name,
+            phone=user_phone,
+            phone_confirmed=False,
+            is_complete=False,
+            team_notified=False,
+        )
+        self.db.add(lead)
+        self.db.commit()
+        self.db.refresh(conv)
 
         return conv
 
@@ -154,16 +230,25 @@ class ChatbotRepository:
         conversation_id: int,
         clinic_name: str,
         lead_data: LeadFields,
+        clinic_id: int | None = None,
     ) -> LeadModel:
-        """Update lead fields from progressive qualification turn."""
+        """Update lead fields from progressive qualification turn with dual-written clinic_id."""
         lead = self.db.query(LeadModel).filter(LeadModel.conversation_id == conversation_id).first()
+        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+        resolved_clinic_id = self._resolve_clinic_id(
+            clinic_name,
+            clinic_id if clinic_id is not None else (conv.clinic_id if conv else None),
+        )
 
         if not lead:
             lead = LeadModel(
                 conversation_id=conversation_id,
+                clinic_id=resolved_clinic_id,
                 clinic_name=clinic_name,
             )
             self.db.add(lead)
+        elif lead.clinic_id is None and resolved_clinic_id is not None:
+            lead.clinic_id = resolved_clinic_id
 
         if lead_data.name:
             lead.name = lead_data.name
@@ -184,13 +269,14 @@ class ChatbotRepository:
         only_completed: bool = False,
         exclude_sandbox: bool = False,
     ) -> list[LeadModel]:
-        """List leads with optional filtering by clinic, completion status, and sandbox exclusion."""
+        """List leads within current tenant scope and optional clinic/completion/sandbox filters."""
         query = (
             self.db.query(LeadModel)
             .join(ConversationModel, LeadModel.conversation_id == ConversationModel.id)
             .options(joinedload(LeadModel.conversation))
             .order_by(LeadModel.created_at.desc())
         )
+        query = self._scope_lead_query(query)
         if clinic_name:
             query = query.filter(LeadModel.clinic_name == clinic_name)
         if only_completed:
@@ -206,7 +292,7 @@ class ChatbotRepository:
         exclude_sandbox: bool = False,
         limit: int = 50,
     ) -> list[dict]:
-        """List conversations prioritizing pending human handoffs and recent updates."""
+        """List conversations within current tenant scope prioritizing pending handoffs."""
         query = (
             self.db.query(ConversationModel)
             .options(joinedload(ConversationModel.lead), selectinload(ConversationModel.messages))
@@ -215,6 +301,7 @@ class ChatbotRepository:
                 ConversationModel.updated_at.desc(),
             )
         )
+        query = self._scope_conv_query(query)
         if clinic_name:
             query = query.filter(ConversationModel.clinic_name == clinic_name)
         if status and status != "all":
@@ -249,13 +336,13 @@ class ChatbotRepository:
         return items
 
     def get_conversation_detail(self, conversation_id: int) -> dict | None:
-        """Return full conversation metadata, chronological messages, and associated lead."""
-        conv = (
+        """Return full conversation metadata, chronological messages, and associated lead within tenant scope."""
+        query = (
             self.db.query(ConversationModel)
             .options(joinedload(ConversationModel.lead), selectinload(ConversationModel.messages))
             .filter(ConversationModel.id == conversation_id)
-            .first()
         )
+        conv = self._scope_conv_query(query).first()
         if not conv:
             return None
 
@@ -271,8 +358,9 @@ class ChatbotRepository:
         }
 
     def reactivate_conversation(self, conversation_id: int) -> ConversationModel | None:
-        """Return a paused/handed-off conversation back to 'bot' status."""
-        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+        """Return a paused/handed-off conversation back to 'bot' status within tenant scope."""
+        query = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id)
+        conv = self._scope_conv_query(query).first()
         if not conv:
             return None
         conv.status = "bot"
@@ -282,9 +370,14 @@ class ChatbotRepository:
         self.db.refresh(conv)
         return conv
 
-    def reset_conversation_context(self, conversation_id: int) -> ConversationModel | None:
-        """Cut off prior LLM conversation memory while retaining audit message history."""
-        conv = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id).first()
+    def reset_conversation_context(
+        self,
+        conversation_id: int,
+        allow_opt_out_reset: bool = False,
+    ) -> ConversationModel | None:
+        """Cut off prior LLM memory while retaining audit history and preserving opted_out unless allowed."""
+        query = self.db.query(ConversationModel).filter(ConversationModel.id == conversation_id)
+        conv = self._scope_conv_query(query).first()
         if not conv:
             return None
         latest_msg_id = (
@@ -292,8 +385,9 @@ class ChatbotRepository:
             .filter(MessageModel.conversation_id == conversation_id)
             .scalar()
         ) or 0
-        conv.status = "bot"
-        conv.handoff_reason = None
+        if conv.status != "opted_out" or allow_opt_out_reset:
+            conv.status = "bot"
+            conv.handoff_reason = None
         conv.context_reset_msg_id = latest_msg_id
         conv.updated_at = utc_now()
         self.db.commit()
@@ -301,7 +395,9 @@ class ChatbotRepository:
         return conv
 
     def list_clinic_names(self) -> list[str]:
-        """Return distinct clinic names stored across clinics and conversations."""
+        """Return distinct clinic names visible to the current tenant scope."""
+        if self.scope is not None and not self.scope.is_admin:
+            return [self.scope.clinic_name] if self.scope.clinic_name else []
         conv_rows = self.db.query(ConversationModel.clinic_name).distinct().all()
         clinic_rows = self.db.query(ClinicModel.name).distinct().all()
         return sorted({row[0] for row in [*conv_rows, *clinic_rows] if row[0]})
@@ -332,7 +428,7 @@ class ChatbotRepository:
             assign_default = (slug == active_slug) and not has_default
             assign_phone = None
             if slug == active_slug and cleaned_default_phone:
-                phone_in_use = self.get_clinic_by_phone_number_id(cleaned_default_phone)
+                phone_in_use = self.get_clinic_by_phone_number_id(cleaned_default_phone, include_inactive=True)
                 if phone_in_use is None:
                     assign_phone = cleaned_default_phone
 
@@ -371,12 +467,16 @@ class ChatbotRepository:
         return inserted
 
     def list_clinics(self, only_active: bool = False) -> list[ClinicModel]:
-        """List persisted clinics ordered by default first, then active, then name."""
+        """List persisted clinics visible to the current tenant scope."""
         query = self.db.query(ClinicModel).order_by(
             ClinicModel.is_default.desc(),
             ClinicModel.is_active.desc(),
             ClinicModel.name.asc(),
         )
+        if self.scope is not None and not self.scope.is_admin:
+            if self.scope.clinic_id is None:
+                return []
+            query = query.filter(ClinicModel.id == self.scope.clinic_id)
         if only_active:
             query = query.filter(ClinicModel.is_active.is_(True))
         return query.all()
@@ -388,19 +488,19 @@ class ChatbotRepository:
             return None
         return self.db.query(ClinicModel).filter(ClinicModel.slug == cleaned).first()
 
-    def get_clinic_by_phone_number_id(self, phone_number_id: str) -> ClinicModel | None:
-        """Fetch an active persisted clinic bound to a Meta Cloud API Phone Number ID."""
+    def get_clinic_by_phone_number_id(
+        self,
+        phone_number_id: str,
+        include_inactive: bool = False,
+    ) -> ClinicModel | None:
+        """Fetch a persisted clinic bound to a Meta Cloud API Phone Number ID."""
         cleaned = (phone_number_id or "").strip()
         if not cleaned:
             return None
-        return (
-            self.db.query(ClinicModel)
-            .filter(
-                ClinicModel.meta_phone_number_id == cleaned,
-                ClinicModel.is_active.is_(True),
-            )
-            .first()
-        )
+        query = self.db.query(ClinicModel).filter(ClinicModel.meta_phone_number_id == cleaned)
+        if not include_inactive:
+            query = query.filter(ClinicModel.is_active.is_(True))
+        return query.first()
 
     def get_default_clinic(self) -> ClinicModel | None:
         """Return the active default clinic or fallback to the first active/existing clinic."""
@@ -542,13 +642,25 @@ class ChatbotRepository:
                 .filter(ClinicModel.id != record.id, ClinicModel.name == old_name)
                 .first()
             )
+            conv_match = ConversationModel.clinic_id == record.id
+            lead_match = LeadModel.clinic_id == record.id
             if not other_same_name:
-                self.db.query(ConversationModel).filter(ConversationModel.clinic_name == old_name).update(
-                    {ConversationModel.clinic_name: new_name}
+                conv_match = or_(
+                    conv_match,
+                    and_(ConversationModel.clinic_id.is_(None), ConversationModel.clinic_name == old_name),
                 )
-                self.db.query(LeadModel).filter(LeadModel.clinic_name == old_name).update(
-                    {LeadModel.clinic_name: new_name}
+                lead_match = or_(
+                    lead_match,
+                    and_(LeadModel.clinic_id.is_(None), LeadModel.clinic_name == old_name),
                 )
+            self.db.query(ConversationModel).filter(conv_match).update(
+                {ConversationModel.clinic_name: new_name, ConversationModel.clinic_id: record.id},
+                synchronize_session=False,
+            )
+            self.db.query(LeadModel).filter(lead_match).update(
+                {LeadModel.clinic_name: new_name, LeadModel.clinic_id: record.id},
+                synchronize_session=False,
+            )
 
         self.db.commit()
         self.db.refresh(record)
@@ -614,12 +726,12 @@ class ChatbotRepository:
         exclude_sandbox: bool = False,
     ) -> dict:
         """Calculate aggregate performance and conversion metrics for agency monitoring."""
-        conv_query = self.db.query(ConversationModel)
-        lead_query = self.db.query(LeadModel).join(
-            ConversationModel, LeadModel.conversation_id == ConversationModel.id
+        conv_query = self._scope_conv_query(self.db.query(ConversationModel))
+        lead_query = self._scope_lead_query(
+            self.db.query(LeadModel).join(ConversationModel, LeadModel.conversation_id == ConversationModel.id)
         )
-        msg_query = self.db.query(MessageModel).join(
-            ConversationModel, MessageModel.conversation_id == ConversationModel.id
+        msg_query = self._scope_conv_query(
+            self.db.query(MessageModel).join(ConversationModel, MessageModel.conversation_id == ConversationModel.id)
         )
 
         if clinic_name:

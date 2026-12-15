@@ -1,5 +1,6 @@
 """Automated tests for lead CSV export service and web endpoints."""
 
+import csv
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
@@ -72,17 +73,62 @@ def test_export_leads_to_file_with_bom(tmp_path):
     assert "Acentuação João e Ação" in target_file.read_text(encoding="utf-8-sig")
 
 
-def test_endpoint_export_csv_download():
-    """Verify that GET /leads/export.csv returns a 200 CSV attachment."""
-    response = client.get("/leads/export.csv")
+def test_endpoint_export_csv_download(auth_client):
+    """Verify that GET /leads/export.csv returns a 200 CSV attachment when authenticated."""
+    response = auth_client.get("/leads/export.csv")
     assert response.status_code == 200
     assert "text/csv" in response.headers["content-type"]
     assert 'attachment; filename="leads_clinica.csv"' in response.headers["content-disposition"]
     assert response.content.startswith(b"\xef\xbb\xbf")
 
 
-def test_endpoint_leads_partial():
-    """Verify that GET /leads returns the HTML table fragment."""
-    response = client.get("/leads")
+def test_endpoint_leads_partial(auth_client):
+    """Verify that GET /leads returns the HTML table fragment when authenticated."""
+    response = auth_client.get("/leads")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
+
+
+def test_export_leads_to_csv_neutralizes_formulas():
+    """Verify that export_leads_to_csv neutralizes spreadsheet formula injection prefixes."""
+    now = datetime.now(timezone.utc)
+    leads = [
+        LeadModel(
+            id=1,
+            clinic_name="=CMD|' /C calc'!A0",
+            name="+5511999990000",
+            phone="-1+1",
+            phone_confirmed=False,
+            desired_service="@SUM(1+1)*cmd|' /C calc'!A0",
+            is_complete=False,
+            team_notified=False,
+            created_at=now,
+        ),
+        LeadModel(
+            id=2,
+            clinic_name=" =SUM(1,2)",
+            name=" =SUM(1,2)",
+            phone=" =SUM(1,2)",
+            phone_confirmed=False,
+            desired_service=" =SUM(1,2)",
+            is_complete=False,
+            team_notified=False,
+            created_at=now,
+        ),
+    ]
+
+    csv_text = export_leads_to_csv(leads)
+    rows = list(csv.reader(csv_text.splitlines()))
+
+    assert len(rows) == 3
+    for row in rows[1:]:
+        for idx in (1, 2, 3, 5):
+            assert row[idx].startswith("'")
+    assert rows[1][1] == "'=CMD|' /C calc'!A0"
+    assert rows[1][2] == "'+5511999990000"
+    assert rows[1][3] == "'-1+1"
+    assert rows[1][5] == "'@SUM(1+1)*cmd|' /C calc'!A0"
+    assert rows[2][1] == "' =SUM(1,2)"
+    assert rows[2][2] == "' =SUM(1,2)"
+    assert rows[2][3] == "' =SUM(1,2)"
+    assert rows[2][5] == "' =SUM(1,2)"

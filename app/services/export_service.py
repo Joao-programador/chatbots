@@ -6,6 +6,18 @@ from pathlib import Path
 
 from app.db.models import LeadModel
 
+DANGEROUS_CSV_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: object) -> str:
+    """Neutralize spreadsheet formula triggers by prefixing a single quote."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text.startswith(DANGEROUS_CSV_PREFIXES) or text.lstrip().startswith(DANGEROUS_CSV_PREFIXES):
+        return f"'{text}"
+    return text
+
 
 def export_leads_to_csv(leads: list[LeadModel]) -> str:
     """Generate CSV string from a list of LeadModel objects.
@@ -34,11 +46,11 @@ def export_leads_to_csv(leads: list[LeadModel]) -> str:
         writer.writerow(
             [
                 lead.id,
-                lead.clinic_name,
-                lead.name or "Pendente",
-                lead.phone or "Pendente",
+                _sanitize_csv_cell(lead.clinic_name),
+                _sanitize_csv_cell(lead.name or "Pendente"),
+                _sanitize_csv_cell(lead.phone or "Pendente"),
                 "Sim" if lead.phone_confirmed else "Não",
-                lead.desired_service or "A definir",
+                _sanitize_csv_cell(lead.desired_service or "A definir"),
                 "Qualificado / Completo" if lead.is_complete else "Em qualificação",
                 "Sim" if lead.team_notified else "Não",
                 lead.created_at.strftime("%d/%m/%Y %H:%M") if lead.created_at else "-",

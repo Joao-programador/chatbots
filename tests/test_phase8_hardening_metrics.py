@@ -136,10 +136,10 @@ def test_repository_get_agency_metrics_aggregates_accurately():
         db.close()
 
 
-def test_metrics_http_endpoints_return_valid_json():
+def test_metrics_http_endpoints_return_valid_json(auth_client):
     """GET /metrics and GET /api/metrics should return HTTP 200 with expected agency KPI keys."""
     for path in ("/metrics", "/api/metrics"):
-        response = client.get(path)
+        response = auth_client.get(path)
         assert response.status_code == 200
         data = response.json()
         assert "total_conversations" in data

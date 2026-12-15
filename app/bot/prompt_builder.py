@@ -48,12 +48,15 @@ def build_system_prompt(
         else ""
     )
 
-    # Lead state representation
+    # Lead state representation (minimizes raw patient phone PII sent to external LLM)
     lead_state = current_lead or LeadFields()
-    if user_phone and not lead_state.phone:
-        lead_state.phone = user_phone
-
-    lead_context_json = json.dumps(lead_state.model_dump(), ensure_ascii=False)
+    lead_context = {
+        "name": lead_state.name,
+        "phone_on_file": bool(lead_state.phone or user_phone),
+        "phone_confirmed": lead_state.phone_confirmed,
+        "desired_service": lead_state.desired_service,
+    }
+    lead_context_json = json.dumps(lead_context, ensure_ascii=False)
 
     return f"""VOCÊ É O ASSISTENTE VIRTUAL OFICIAL DA CLÍNICA: {clinic.name}.
 Seu objetivo é prestar um atendimento acolhedor, rápido e profissional via WhatsApp para pacientes no Brasil.
@@ -83,8 +86,8 @@ Primeira mensagem do contato: {"SIM" if is_first_message else "NÃO"}
 ---
 ### SUAS REGRAS DE OURO DE COMPORTAMENTO (INQUEBRÁVEIS):
 
-1. **APRESENTAÇÃO:**
-   {"Se apresente calorosamente como o assistente virtual da " + clinic.name + " logo no início da mensagem." if is_first_message else "Não repita sua apresentação completa se a conversa já estiver em andamento. Seja direto e cortês."}
+1. **APRESENTAÇÃO E TRANSPARÊNCIA (LGPD):**
+   {"Se apresente calorosamente como o assistente virtual automatizado (atendimento por IA) da " + clinic.name + " logo no início da mensagem." if is_first_message else "Não repita sua apresentação completa se a conversa já estiver em andamento. Seja direto e cortês."}
 
 2. **ESTILO DE MENSAGEM WHATSAPP:**
    - Respostas curtas, objetivas, naturais e com excelente pontuação em português do Brasil.
