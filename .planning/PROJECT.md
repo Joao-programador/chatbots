@@ -43,7 +43,7 @@
 Chatbots/
 ├── .planning/
 │   ├── PROJECT.md                        # Este guia mestre de contexto
-│   ├── ROADMAP.md                        # Histórico (Fases 1–13 concluídas, 14–18 futuras)
+│   ├── ROADMAP.md                        # Histórico (Fases 1–14 concluídas, 15–18 futuras)
 │   └── STATE.md                          # Estado vivo atual e backlog priorizado
 ├── GEMINI.md                             # Auto-orientação para novas conversas no workspace
 ├── app/

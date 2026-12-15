@@ -44,7 +44,7 @@
 5. **Fase 14 — Notificações Ativas & Templates Meta (`131047`):**
    * `NotificationService` integrado ao `MetaCloudGateway` (`send_template_message`, fallback `131030` e fallback automático para `131047` tanto síncrono quanto assíncrono via `statuses[]` no `POST /webhook/meta`).
    * Suporte a múltiplos telefones em `notification_phone`, toggles por clínica (`notify_on_handoff`, `notify_on_qualified_lead`, `allow_simulator_notifications`, `notification_use_template_always`, templates customizados), trava dupla no `/chat`, auditoria persistida em `notification_logs` com `TenantScope` + LGPD purge e guia copy-paste dos 2 templates `UTILITY` (`alerta_transbordo_clinica` e `alerta_novo_lead_clinica`) na aba `Guia & Roadmap`.
-   * **Ação pendente pós-deploy no Supabase:** executar `ALTER TABLE public.notification_logs ENABLE ROW LEVEL SECURITY; REVOKE ALL ON TABLE public.notification_logs FROM anon, authenticated;`.
+   * RLS habilitado no Supabase para `notification_logs` (`anon`/`authenticated` revogados) e validado em produção com transbordo real.
 
 ---
 
