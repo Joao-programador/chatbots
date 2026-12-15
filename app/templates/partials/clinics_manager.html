@@ -73,6 +73,25 @@
             </span>
             {% endif %}
           </p>
+
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="px-2 py-0.5 rounded border {% if c.notify_on_handoff %}bg-emerald-950/70 text-emerald-300 border-emerald-800{% else %}bg-slate-900 text-slate-400 border-slate-700{% endif %}">
+              Alerta Transbordo: {{ "ON" if c.notify_on_handoff else "OFF" }}
+            </span>
+            <span class="px-2 py-0.5 rounded border {% if c.notify_on_qualified_lead %}bg-emerald-950/70 text-emerald-300 border-emerald-800{% else %}bg-slate-900 text-slate-400 border-slate-700{% endif %}">
+              Alerta Lead: {{ "ON" if c.notify_on_qualified_lead else "OFF" }}
+            </span>
+            {% if c.allow_simulator_notifications %}
+            <span class="px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800">
+              Simulador Dispara Real: ON
+            </span>
+            {% endif %}
+            {% if c.notification_use_template_always %}
+            <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800">
+              Sempre Template
+            </span>
+            {% endif %}
+          </div>
         </div>
       </div>
 

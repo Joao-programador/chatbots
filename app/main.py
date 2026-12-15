@@ -48,6 +48,7 @@ from app.bot.clinic_config import (
     list_available_clinics,
     load_clinic_by_slug,
     slugify_clinic_name,
+    validate_notification_phones,
 )
 from app.bot.handoff import is_reactivation_command
 from app.bot.orchestrator import ConversationOrchestrator
@@ -63,7 +64,14 @@ from app.services.guide_service import (
     list_guide_documents,
     load_guide_document,
 )
-from app.services.lead_service import mask_phone
+from app.services.lead_service import (
+    HANDOFF_REASON_LABELS,
+    NotificationDispatchSummary,
+    NotificationService,
+    PendingNotification,
+    mask_phone,
+)
+from app.whatsapp.base import WhatsAppGateway
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
 from app.whatsapp.meta import MetaCloudGateway
@@ -167,6 +175,7 @@ async def handle_unauthenticated_error(request: Request, exc: UnauthenticatedErr
 # Setup Jinja2 template directory
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.filters["mask_phone"] = mask_phone
 
 # Global orchestrator and WhatsApp components
 web_orchestrator = ConversationOrchestrator()
@@ -175,18 +184,6 @@ _clinic_orchestrators: dict[str, ConversationOrchestrator] = {
 }
 whatsapp_gateway = get_whatsapp_gateway()
 debouncer = MessageDebouncer(delay_seconds=2.0)
-
-HANDOFF_REASON_LABELS: dict[str, str] = {
-    "health_urgency": "Urgência ou dor relatada",
-    "complaint": "Reclamação ou insatisfação",
-    "human_requested": "Solicitação de atendente humano",
-    "price_negotiation": "Negociação de valor ou desconto",
-    "human_intervention_from_me": "Intervenção manual da recepção (fromMe)",
-    "not_understood_twice": "2 turnos consecutivos sem compreensão",
-    "llm_unavailable": "Indisponibilidade momentânea da IA",
-    "llm_json_error": "Erro estrutural na resposta da IA",
-    "already_handed_off": "Conversa já aguardando atendimento humano",
-}
 
 
 def _ensure_clinics_seeded(repo: ChatbotRepository) -> None:
@@ -227,6 +224,13 @@ def _clinic_model_to_form_data(record: ClinicModel) -> dict:
         "payment_methods_text": "\n".join(record.payment_methods or []),
         "prohibited_topics_text": "\n".join(record.prohibited_topics or []),
         "meta_phone_number_id": record.meta_phone_number_id or "",
+        "notify_on_handoff": bool(getattr(record, "notify_on_handoff", True)),
+        "notify_on_qualified_lead": bool(getattr(record, "notify_on_qualified_lead", True)),
+        "allow_simulator_notifications": bool(getattr(record, "allow_simulator_notifications", False)),
+        "notification_use_template_always": bool(getattr(record, "notification_use_template_always", False)),
+        "handoff_template_name": getattr(record, "handoff_template_name", None) or "",
+        "lead_template_name": getattr(record, "lead_template_name", None) or "",
+        "template_language": getattr(record, "template_language", None) or "pt_BR",
         "is_active": bool(record.is_active),
         "is_default": bool(record.is_default),
         "services": services_rows,
@@ -252,6 +256,13 @@ def _empty_clinic_form_data() -> dict:
             "Garantia de resultados definitivos"
         ),
         "meta_phone_number_id": "",
+        "notify_on_handoff": True,
+        "notify_on_qualified_lead": True,
+        "allow_simulator_notifications": False,
+        "notification_use_template_always": False,
+        "handoff_template_name": "",
+        "lead_template_name": "",
+        "template_language": settings.meta_template_language or "pt_BR",
         "is_active": True,
         "is_default": False,
         "services": [
@@ -285,6 +296,14 @@ def _parse_clinic_form(
     payment_methods_text: str,
     prohibited_topics_text: str,
     meta_phone_number_id: str,
+    notify_on_handoff: bool = True,
+    notify_on_qualified_lead: bool = True,
+    allow_simulator_notifications: bool = False,
+    notification_use_template_always: bool = False,
+    handoff_template_name: str = "",
+    lead_template_name: str = "",
+    template_language: str = "pt_BR",
+    notification_form_submitted: str = "",
     is_active_raw: str,
     is_default_raw: bool,
     service_name: list[str],
@@ -298,6 +317,10 @@ def _parse_clinic_form(
     if not force_slug and len(resolved_slug) > 50:
         raise ValueError("Slug da clínica deve ter no máximo 50 caracteres.")
     is_active = str(is_active_raw).lower() in {"true", "1", "yes", "on"}
+    if notification_form_submitted != "1":
+        # Preserve default-on notification toggles when programmatic callers omit browser checkboxes
+        notify_on_handoff = True if notify_on_handoff is None else notify_on_handoff
+        notify_on_qualified_lead = True if notify_on_qualified_lead is None else notify_on_qualified_lead
 
     row_count = max(len(service_name), len(service_description), len(service_price_mode), len(service_price))
     services_form_rows: list[dict] = []
@@ -354,6 +377,13 @@ def _parse_clinic_form(
         "payment_methods_text": payment_methods_text,
         "prohibited_topics_text": prohibited_topics_text,
         "meta_phone_number_id": meta_phone_number_id.strip(),
+        "notify_on_handoff": bool(notify_on_handoff),
+        "notify_on_qualified_lead": bool(notify_on_qualified_lead),
+        "allow_simulator_notifications": bool(allow_simulator_notifications),
+        "notification_use_template_always": bool(notification_use_template_always),
+        "handoff_template_name": handoff_template_name.strip(),
+        "lead_template_name": lead_template_name.strip(),
+        "template_language": template_language.strip() or "pt_BR",
         "is_active": is_active,
         "is_default": bool(is_default_raw),
         "services": services_form_rows,
@@ -375,6 +405,9 @@ def _parse_clinic_form(
         if not val:
             raise ValueError(f"O campo '{label}' é obrigatório.")
 
+    normalized_notif_phones = validate_notification_phones(form_snapshot["notification_phone"])
+    form_snapshot["notification_phone"] = normalized_notif_phones
+
     payments = _parse_lines_or_commas(payment_methods_text)
     prohibited = [line.strip() for line in (prohibited_topics_text or "").splitlines() if line.strip()]
 
@@ -384,12 +417,19 @@ def _parse_clinic_form(
                 name=form_snapshot["name"],
                 address=form_snapshot["address"],
                 phone=form_snapshot["phone"],
-                notification_phone=form_snapshot["notification_phone"],
+                notification_phone=normalized_notif_phones,
                 business_hours=form_snapshot["business_hours"],
                 tone_of_voice=form_snapshot["tone_of_voice"],
                 cancellation_policy=form_snapshot["cancellation_policy"],
                 additional_details=form_snapshot["additional_details"],
                 payment_methods=payments,
+                notify_on_handoff=bool(notify_on_handoff),
+                notify_on_qualified_lead=bool(notify_on_qualified_lead),
+                allow_simulator_notifications=bool(allow_simulator_notifications),
+                notification_use_template_always=bool(notification_use_template_always),
+                handoff_template_name=form_snapshot["handoff_template_name"],
+                lead_template_name=form_snapshot["lead_template_name"],
+                template_language=form_snapshot["template_language"],
             ),
             services=parsed_services,
             prohibited_topics=prohibited,
@@ -753,9 +793,11 @@ def home(
 
     scoped_clinic_name = None if auth.is_agency_admin else auth.scope.clinic_name
     metrics = repo.get_agency_metrics(clinic_name=scoped_clinic_name, exclude_sandbox=True)
+    notification_logs = repo.list_notification_logs(clinic_name=scoped_clinic_name, exclude_sandbox=True, limit=20)
     conversations = repo.list_conversations(clinic_name=scoped_clinic_name, exclude_sandbox=True, limit=50)
     initial_detail = repo.get_conversation_detail(conversations[0]["id"]) if conversations else None
     leads = repo.list_leads(clinic_name=scoped_clinic_name, exclude_sandbox=True)
+    lead_notif_map = repo.get_latest_lead_notification_status_map([lead.id for lead in leads])
     runtime = _build_runtime_health(is_agency_admin=auth.is_agency_admin)
 
     return templates.TemplateResponse(
@@ -779,11 +821,13 @@ def home(
             "error_message": None,
             "form_error": None,
             "metrics": metrics,
+            "notification_logs": notification_logs,
             "runtime": runtime,
             "conversations": conversations,
             "selected_id": conversations[0]["id"] if conversations else None,
             "detail": initial_detail,
             "leads": leads,
+            "lead_notif_map": lead_notif_map,
             "include_sandbox": False,
             "status_filter": "all",
             "handoff_labels": HANDOFF_REASON_LABELS,
@@ -812,11 +856,17 @@ def dashboard_overview_partial(
         clinic_name=clinic_name,
         exclude_sandbox=not include_sandbox,
     )
+    notification_logs = repo.list_notification_logs(
+        clinic_name=clinic_name,
+        exclude_sandbox=not include_sandbox,
+        limit=20,
+    )
     return templates.TemplateResponse(
         request=request,
         name="partials/overview.html",
         context={
             "metrics": metrics,
+            "notification_logs": notification_logs,
             "runtime": _build_runtime_health(is_agency_admin=auth.is_agency_admin),
             "include_sandbox": include_sandbox,
             "handoff_labels": HANDOFF_REASON_LABELS,
@@ -1017,6 +1067,13 @@ def _build_fallback_form_snapshot(
     payment_methods_text: str,
     prohibited_topics_text: str,
     meta_phone_number_id: str,
+    notify_on_handoff: bool = True,
+    notify_on_qualified_lead: bool = True,
+    allow_simulator_notifications: bool = False,
+    notification_use_template_always: bool = False,
+    handoff_template_name: str = "",
+    lead_template_name: str = "",
+    template_language: str = "pt_BR",
     is_active: str,
     is_default: bool,
     service_name: list[str],
@@ -1039,6 +1096,13 @@ def _build_fallback_form_snapshot(
         "payment_methods_text": payment_methods_text,
         "prohibited_topics_text": prohibited_topics_text,
         "meta_phone_number_id": meta_phone_number_id.strip(),
+        "notify_on_handoff": bool(notify_on_handoff),
+        "notify_on_qualified_lead": bool(notify_on_qualified_lead),
+        "allow_simulator_notifications": bool(allow_simulator_notifications),
+        "notification_use_template_always": bool(notification_use_template_always),
+        "handoff_template_name": handoff_template_name.strip(),
+        "lead_template_name": lead_template_name.strip(),
+        "template_language": template_language.strip() or "pt_BR",
         "is_active": str(is_active).lower() in {"true", "1", "yes", "on"},
         "is_default": bool(is_default),
         "services": [
@@ -1166,6 +1230,14 @@ def dashboard_create_clinic(
     payment_methods_text: str = Form(""),
     prohibited_topics_text: str = Form(""),
     meta_phone_number_id: str = Form(""),
+    notification_form_submitted: str = Form(""),
+    notify_on_handoff: bool | None = Form(default=None),
+    notify_on_qualified_lead: bool | None = Form(default=None),
+    allow_simulator_notifications: bool = Form(default=False),
+    notification_use_template_always: bool = Form(default=False),
+    handoff_template_name: str = Form(""),
+    lead_template_name: str = Form(""),
+    template_language: str = Form("pt_BR"),
     is_active: str = Form("true"),
     is_default: bool = Form(default=False),
     service_name: list[str] = Form(default=[]),
@@ -1179,6 +1251,8 @@ def dashboard_create_clinic(
     """Create a new clinic directly from the web dashboard and persist in DB."""
     repo = ChatbotRepository(db, scope=auth.scope)
     _ensure_clinics_seeded(repo)
+    resolved_handoff = bool(notify_on_handoff) if notification_form_submitted == "1" else (True if notify_on_handoff is None else notify_on_handoff)
+    resolved_lead = bool(notify_on_qualified_lead) if notification_form_submitted == "1" else (True if notify_on_qualified_lead is None else notify_on_qualified_lead)
     try:
         resolved_slug, config, phone_id, active_flag, default_flag, snapshot = _parse_clinic_form(
             name=name,
@@ -1193,6 +1267,14 @@ def dashboard_create_clinic(
             payment_methods_text=payment_methods_text,
             prohibited_topics_text=prohibited_topics_text,
             meta_phone_number_id=meta_phone_number_id,
+            notify_on_handoff=resolved_handoff,
+            notify_on_qualified_lead=resolved_lead,
+            allow_simulator_notifications=allow_simulator_notifications,
+            notification_use_template_always=notification_use_template_always,
+            handoff_template_name=handoff_template_name,
+            lead_template_name=lead_template_name,
+            template_language=template_language,
+            notification_form_submitted=notification_form_submitted,
             is_active_raw=is_active,
             is_default_raw=is_default,
             service_name=service_name,
@@ -1221,6 +1303,13 @@ def dashboard_create_clinic(
             payment_methods_text=payment_methods_text,
             prohibited_topics_text=prohibited_topics_text,
             meta_phone_number_id=meta_phone_number_id,
+            notify_on_handoff=resolved_handoff,
+            notify_on_qualified_lead=resolved_lead,
+            allow_simulator_notifications=allow_simulator_notifications,
+            notification_use_template_always=notification_use_template_always,
+            handoff_template_name=handoff_template_name,
+            lead_template_name=lead_template_name,
+            template_language=template_language,
             is_active=is_active,
             is_default=is_default,
             service_name=service_name,
@@ -1264,6 +1353,14 @@ def dashboard_update_clinic(
     payment_methods_text: str = Form(""),
     prohibited_topics_text: str = Form(""),
     meta_phone_number_id: str = Form(""),
+    notification_form_submitted: str = Form(""),
+    notify_on_handoff: bool | None = Form(default=None),
+    notify_on_qualified_lead: bool | None = Form(default=None),
+    allow_simulator_notifications: bool = Form(default=False),
+    notification_use_template_always: bool = Form(default=False),
+    handoff_template_name: str = Form(""),
+    lead_template_name: str = Form(""),
+    template_language: str = Form("pt_BR"),
     is_active: str = Form("true"),
     is_default: bool = Form(default=False),
     service_name: list[str] = Form(default=[]),
@@ -1277,6 +1374,8 @@ def dashboard_update_clinic(
     """Update an existing clinic in DB directly from the web dashboard."""
     repo = ChatbotRepository(db, scope=auth.scope)
     _ensure_clinics_seeded(repo)
+    resolved_handoff = bool(notify_on_handoff) if notification_form_submitted == "1" else (True if notify_on_handoff is None else notify_on_handoff)
+    resolved_lead = bool(notify_on_qualified_lead) if notification_form_submitted == "1" else (True if notify_on_qualified_lead is None else notify_on_qualified_lead)
     try:
         _, config, phone_id, active_flag, default_flag, _ = _parse_clinic_form(
             name=name,
@@ -1291,6 +1390,14 @@ def dashboard_update_clinic(
             payment_methods_text=payment_methods_text,
             prohibited_topics_text=prohibited_topics_text,
             meta_phone_number_id=meta_phone_number_id,
+            notify_on_handoff=resolved_handoff,
+            notify_on_qualified_lead=resolved_lead,
+            allow_simulator_notifications=allow_simulator_notifications,
+            notification_use_template_always=notification_use_template_always,
+            handoff_template_name=handoff_template_name,
+            lead_template_name=lead_template_name,
+            template_language=template_language,
+            notification_form_submitted=notification_form_submitted,
             is_active_raw=is_active,
             is_default_raw=is_default,
             service_name=service_name,
@@ -1322,6 +1429,13 @@ def dashboard_update_clinic(
             payment_methods_text=payment_methods_text,
             prohibited_topics_text=prohibited_topics_text,
             meta_phone_number_id=meta_phone_number_id,
+            notify_on_handoff=resolved_handoff,
+            notify_on_qualified_lead=resolved_lead,
+            allow_simulator_notifications=allow_simulator_notifications,
+            notification_use_template_always=notification_use_template_always,
+            handoff_template_name=handoff_template_name,
+            lead_template_name=lead_template_name,
+            template_language=template_language,
             is_active=is_active,
             is_default=is_default,
             service_name=service_name,
@@ -1591,11 +1705,12 @@ def dashboard_guide_document(
 
 
 @app.post("/chat", response_class=HTMLResponse)
-def chat_message(
+async def chat_message(
     request: Request,
     message: str = Form(..., max_length=2000),
     session_id: str = Form("web_user"),
     from_me: bool = Form(default=False),
+    send_real_notifications: bool = Form(default=False),
     clinic_slug: str = Form(default=""),
     auth: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_request_db),
@@ -1624,7 +1739,9 @@ def chat_message(
     safe_suffix = re.sub(r"[^A-Za-z0-9_-]", "", session_id)[:32] or "default"
     sandbox_session_id = f"web_{target_slug[:50]}:u{auth.user.id}:{safe_suffix}"
 
-    response = orchestrator.process_message(
+    pending_notifications: list[PendingNotification] = []
+    response = await run_in_threadpool(
+        orchestrator.process_message,
         user_text=cleaned,
         session_id=sandbox_session_id,
         user_phone="5511999998888",
@@ -1632,7 +1749,68 @@ def chat_message(
         db=db,
         clinic_config=clinic_cfg,
         clinic_id=clinic_record.id if clinic_record else None,
+        pending_notifications=pending_notifications,
     )
+
+    notification_feedback: dict | None = None
+    if pending_notifications:
+        if not clinic_cfg.clinic.allow_simulator_notifications:
+            if send_real_notifications:
+                notification_feedback = {
+                    "kind": "blocked",
+                    "message": (
+                        "Alerta real bloqueado: habilite 'Permitir disparos reais via Simulador' "
+                        "no cadastro desta clínica."
+                    ),
+                }
+            else:
+                notification_feedback = {
+                    "kind": "suppressed",
+                    "message": "Modo Sandbox: alerta à recepção registrado apenas em log (envio real desligado).",
+                }
+        elif send_real_notifications:
+            summary = await _dispatch_clinic_notifications(
+                pending_notifications,
+                phone_number_id=clinic_record.meta_phone_number_id if clinic_record else None,
+                trigger_source="simulator",
+                db=db,
+                notification_service=orchestrator.lead_service.notification_service,
+            )
+            if summary.skipped_disabled and not summary.attempted:
+                notification_feedback = {
+                    "kind": "suppressed",
+                    "message": "Notificação desse tipo está desativada nas configurações desta clínica.",
+                }
+            elif summary.sent > 0 and summary.failed == 0:
+                tpl_note = (
+                    f" ({summary.template_fallbacks} via Template Meta por janela 24h)"
+                    if summary.template_fallbacks
+                    else ""
+                )
+                notification_feedback = {
+                    "kind": "sent",
+                    "message": f"Alerta real enviado para {summary.sent} número(s) da recepção{tpl_note}.",
+                }
+            elif summary.sent > 0 and summary.failed > 0:
+                notification_feedback = {
+                    "kind": "partial",
+                    "message": (
+                        f"Alerta enviado para {summary.sent} número(s), mas {summary.failed} falhou "
+                        "(verifique Operação ao Vivo)."
+                    ),
+                }
+            else:
+                notification_feedback = {
+                    "kind": "failed",
+                    "message": "Falha ao enviar alerta real à recepção (verifique Operação ao Vivo / Meta).",
+                }
+        else:
+            notification_feedback = {
+                "kind": "suppressed",
+                "message": (
+                    "Modo Sandbox: marque 'Disparar alerta real à recepção neste teste' para enviar no WhatsApp."
+                ),
+            }
 
     if from_me and response.handoff_reason == "human_intervention_from_me":
         mode = "staff_from_me"
@@ -1648,6 +1826,7 @@ def chat_message(
             "mode": mode,
             "cleaned": cleaned,
             "response": response,
+            "notification_feedback": notification_feedback,
         },
     )
 
@@ -1702,10 +1881,11 @@ def list_leads_partial(
         clinic_name=clinic_name,
         exclude_sandbox=not include_sandbox,
     )
+    lead_notif_map = repo.get_latest_lead_notification_status_map([lead.id for lead in leads])
     return templates.TemplateResponse(
         request=request,
         name="partials/leads_table.html",
-        context={"leads": leads},
+        context={"leads": leads, "lead_notif_map": lead_notif_map},
     )
 
 
@@ -1905,8 +2085,8 @@ def _inspect_audio_preconditions(
         db.close()
 
 
-async def _send_whatsapp_reply(phone: str, reply: str, phone_number_id: str | None = None) -> None:
-    """Send a reply via the active WhatsApp gateway (supporting per-clinic Meta phone_number_id)."""
+def _resolve_gateway_for_phone_number_id(phone_number_id: str | None = None) -> WhatsAppGateway:
+    """Resolve active WhatsAppGateway, binding a clinic-specific Meta phone_number_id when present."""
     gateway = whatsapp_gateway
     if (
         isinstance(whatsapp_gateway, MetaCloudGateway)
@@ -1914,7 +2094,7 @@ async def _send_whatsapp_reply(phone: str, reply: str, phone_number_id: str | No
         and phone_number_id.strip()
         and phone_number_id.strip() != whatsapp_gateway.phone_number_id
     ):
-        gateway = MetaCloudGateway(
+        return MetaCloudGateway(
             access_token=whatsapp_gateway.access_token,
             phone_number_id=phone_number_id.strip(),
             api_version=whatsapp_gateway.api_version,
@@ -1922,6 +2102,64 @@ async def _send_whatsapp_reply(phone: str, reply: str, phone_number_id: str | No
             max_retries=whatsapp_gateway.max_retries,
             transport=whatsapp_gateway.transport,
         )
+    return gateway
+
+
+async def _dispatch_clinic_notifications(
+    notifications: list[PendingNotification],
+    *,
+    phone_number_id: str | None = None,
+    trigger_source: str = "whatsapp",
+    db: Session | None = None,
+    session_factory=None,
+    notification_service: NotificationService | None = None,
+) -> NotificationDispatchSummary:
+    """Fail-safe async dispatcher for active reception alerts with DB audit logging."""
+    if not notifications:
+        return NotificationDispatchSummary()
+
+    service = notification_service or web_orchestrator.lead_service.notification_service
+    gateway = _resolve_gateway_for_phone_number_id(phone_number_id)
+    close_db = db is None
+    active_db = db if db is not None else (session_factory or SessionLocal)()
+    try:
+        return await service.dispatch_pending_notifications(
+            notifications,
+            gateway=gateway,
+            db=active_db,
+            meta_phone_number_id=phone_number_id,
+            trigger_source=trigger_source,
+            event_recorder=_record_meta_event,
+        )
+    except Exception as err:
+        logger.exception("Falha fail-safe ao despachar notificações à recepção: %s", err)
+        return NotificationDispatchSummary(failed=len(notifications))
+    finally:
+        if close_db:
+            active_db.close()
+
+
+async def _handle_meta_notification_statuses(statuses: list[dict]) -> None:
+    """Process Meta statuses[] callbacks for persisted notification logs and async 131047 retries."""
+    if not statuses:
+        return
+    db = web_orchestrator.session_factory()
+    try:
+        await web_orchestrator.lead_service.notification_service.process_meta_status_callbacks(
+            statuses,
+            db=db,
+            gateway_resolver=_resolve_gateway_for_phone_number_id,
+            event_recorder=_record_meta_event,
+        )
+    except Exception as err:
+        logger.exception("Erro ao processar callbacks statuses[] para notificações: %s", err)
+    finally:
+        db.close()
+
+
+async def _send_whatsapp_reply(phone: str, reply: str, phone_number_id: str | None = None) -> None:
+    """Send a reply via the active WhatsApp gateway (supporting per-clinic Meta phone_number_id)."""
+    gateway = _resolve_gateway_for_phone_number_id(phone_number_id)
 
     result = await gateway.send_text_message(to_phone=phone, text=reply)
     _record_meta_event(
@@ -1990,6 +2228,7 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
             except Exception as e:
                 logger.warning("Falha ao baixar áudio do WhatsApp: %s", e)
 
+        pending_notifications: list[PendingNotification] = []
         bot_response = await run_in_threadpool(
             orchestrator.process_audio_message,
             audio_bytes=audio_bytes,
@@ -1999,15 +2238,25 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
             external_message_id=parsed.message_id,
             clinic_config=active_config,
             clinic_id=clinic_id,
+            pending_notifications=pending_notifications,
         )
         if bot_response.reply:
             await _send_whatsapp_reply(parsed.sender_phone, bot_response.reply, phone_number_id=target_phone_number_id)
         else:
             _record_meta_event("reply_skipped", to_phone=mask_phone(parsed.sender_phone), reason="empty_reply_audio")
+        if pending_notifications:
+            await _dispatch_clinic_notifications(
+                pending_notifications,
+                phone_number_id=target_phone_number_id,
+                trigger_source="whatsapp",
+                session_factory=orchestrator.session_factory,
+                notification_service=orchestrator.lead_service.notification_service,
+            )
         return {"status": "audio_processed", "reply_sent": bool(bot_response.reply), "clinic": clinic_slug}
 
     # 3. Text message handling with debouncing (isolated per clinic + phone)
     async def flush_debounced(phone: str, text: str, last_id: str | None):
+        pending_notifications: list[PendingNotification] = []
         bot_response = await run_in_threadpool(
             orchestrator.process_message,
             user_text=text,
@@ -2016,11 +2265,20 @@ async def _process_parsed_whatsapp_message(parsed: ParsedWebhookMessage) -> dict
             external_message_id=last_id,
             clinic_config=active_config,
             clinic_id=clinic_id,
+            pending_notifications=pending_notifications,
         )
         if bot_response.reply:
             await _send_whatsapp_reply(phone, bot_response.reply, phone_number_id=target_phone_number_id)
         else:
             _record_meta_event("reply_skipped", to_phone=mask_phone(phone), reason="empty_reply_or_duplicate")
+        if pending_notifications:
+            await _dispatch_clinic_notifications(
+                pending_notifications,
+                phone_number_id=target_phone_number_id,
+                trigger_source="whatsapp",
+                session_factory=orchestrator.session_factory,
+                notification_service=orchestrator.lead_service.notification_service,
+            )
 
     if parsed.text:
         await debouncer.add_message(
@@ -2122,6 +2380,9 @@ async def meta_webhook(
             logger.error("Meta webhook status FAILED para %s: %s", masked_recipient, st.get("errors"))
         else:
             logger.info("Meta webhook status=%s para %s (id=%s)", st.get("status"), masked_recipient, st.get("id"))
+
+    if statuses:
+        await _handle_meta_notification_statuses(statuses)
 
     parsed_messages = parse_meta_webhook(payload)
     if not parsed_messages:

@@ -16,7 +16,7 @@ from app.bot.clinic_config import (
     serialize_services,
 )
 from app.bot.schemas import LeadFields
-from app.db.models import ClinicModel, ConversationModel, LeadModel, MessageModel, utc_now
+from app.db.models import ClinicModel, ConversationModel, LeadModel, MessageModel, NotificationLogModel, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,22 @@ class ChatbotRepository:
                 and_(
                     LeadModel.clinic_id.is_(None),
                     LeadModel.clinic_name == (self.scope.clinic_name or ""),
+                ),
+            )
+        )
+
+    def _scope_notification_query(self, query):
+        """Restrict notification log queries to the authorized tenant when scoped as clinic_operator."""
+        if self.scope is None or self.scope.is_admin:
+            return query
+        if self.scope.clinic_id is None:
+            return query.filter(false())
+        return query.filter(
+            or_(
+                NotificationLogModel.clinic_id == self.scope.clinic_id,
+                and_(
+                    NotificationLogModel.clinic_id.is_(None),
+                    NotificationLogModel.clinic_name == (self.scope.clinic_name or ""),
                 ),
             )
         )
@@ -355,6 +371,7 @@ class ChatbotRepository:
             "messages": ordered_messages,
             "lead": conv.lead,
             "is_sandbox": is_sandbox_session(conv.session_id),
+            "notifications": self.list_notifications_for_conversation(conversation_id),
         }
 
     def reactivate_conversation(self, conversation_id: int) -> ConversationModel | None:
@@ -446,6 +463,13 @@ class ChatbotRepository:
                 services=serialize_services(cfg.services),
                 prohibited_topics=list(cfg.prohibited_topics),
                 meta_phone_number_id=assign_phone,
+                notify_on_handoff=bool(cfg.clinic.notify_on_handoff),
+                notify_on_qualified_lead=bool(cfg.clinic.notify_on_qualified_lead),
+                allow_simulator_notifications=bool(cfg.clinic.allow_simulator_notifications),
+                notification_use_template_always=bool(cfg.clinic.notification_use_template_always),
+                handoff_template_name=(cfg.clinic.handoff_template_name or "").strip(),
+                lead_template_name=(cfg.clinic.lead_template_name or "").strip(),
+                template_language=(cfg.clinic.template_language or "pt_BR").strip() or "pt_BR",
                 is_active=True,
                 is_default=assign_default,
             )
@@ -575,6 +599,13 @@ class ChatbotRepository:
             services=serialize_services(config.services),
             prohibited_topics=list(config.prohibited_topics),
             meta_phone_number_id=cleaned_phone_id,
+            notify_on_handoff=bool(config.clinic.notify_on_handoff),
+            notify_on_qualified_lead=bool(config.clinic.notify_on_qualified_lead),
+            allow_simulator_notifications=bool(config.clinic.allow_simulator_notifications),
+            notification_use_template_always=bool(config.clinic.notification_use_template_always),
+            handoff_template_name=(config.clinic.handoff_template_name or "").strip(),
+            lead_template_name=(config.clinic.lead_template_name or "").strip(),
+            template_language=(config.clinic.template_language or "pt_BR").strip() or "pt_BR",
             is_active=is_active,
             is_default=is_default or (not has_any),
         )
@@ -634,6 +665,13 @@ class ChatbotRepository:
         record.services = serialize_services(config.services)
         record.prohibited_topics = list(config.prohibited_topics)
         record.meta_phone_number_id = cleaned_phone_id
+        record.notify_on_handoff = bool(config.clinic.notify_on_handoff)
+        record.notify_on_qualified_lead = bool(config.clinic.notify_on_qualified_lead)
+        record.allow_simulator_notifications = bool(config.clinic.allow_simulator_notifications)
+        record.notification_use_template_always = bool(config.clinic.notification_use_template_always)
+        record.handoff_template_name = (config.clinic.handoff_template_name or "").strip()
+        record.lead_template_name = (config.clinic.lead_template_name or "").strip()
+        record.template_language = (config.clinic.template_language or "pt_BR").strip() or "pt_BR"
         record.updated_at = utc_now()
 
         if old_name != new_name:
@@ -704,8 +742,131 @@ class ChatbotRepository:
         self.db.refresh(record)
         return record
 
+    def create_notification_log(
+        self,
+        *,
+        clinic_name: str,
+        event_type: str,
+        recipient_phone: str,
+        delivery_mode: str,
+        status: str = "pending",
+        clinic_id: int | None = None,
+        conversation_id: int | None = None,
+        lead_id: int | None = None,
+        trigger_source: str = "whatsapp",
+        template_name: str | None = None,
+        template_language: str | None = None,
+        template_parameters: list[str] | None = None,
+        meta_message_id: str | None = None,
+        meta_phone_number_id: str | None = None,
+        error_code: int | None = None,
+        error_message: str | None = None,
+        fallback_from_log_id: int | None = None,
+    ) -> NotificationLogModel:
+        """Persist an active WhatsApp notification dispatch attempt in the database."""
+        resolved_clinic_id = self._resolve_clinic_id(clinic_name, clinic_id)
+        log_row = NotificationLogModel(
+            clinic_id=resolved_clinic_id,
+            clinic_name=clinic_name,
+            conversation_id=conversation_id,
+            lead_id=lead_id,
+            event_type=event_type,
+            trigger_source=trigger_source,
+            recipient_phone=recipient_phone,
+            delivery_mode=delivery_mode,
+            template_name=template_name,
+            template_language=template_language,
+            template_parameters=list(template_parameters or []),
+            status=status,
+            meta_message_id=meta_message_id,
+            meta_phone_number_id=meta_phone_number_id,
+            error_code=error_code,
+            error_message=error_message,
+            fallback_from_log_id=fallback_from_log_id,
+        )
+        self.db.add(log_row)
+        self.db.commit()
+        self.db.refresh(log_row)
+        return log_row
+
+    def get_notification_by_meta_message_id(self, meta_message_id: str) -> NotificationLogModel | None:
+        """Find a notification log record by its Meta Graph API message ID."""
+        cleaned = (meta_message_id or "").strip()
+        if not cleaned:
+            return None
+        return self.db.query(NotificationLogModel).filter(NotificationLogModel.meta_message_id == cleaned).first()
+
+    def has_template_retry_for_log(self, original_log_id: int) -> bool:
+        """Return True when a fallback template retry was already recorded for an original log."""
+        return (
+            self.db.query(NotificationLogModel.id)
+            .filter(NotificationLogModel.fallback_from_log_id == original_log_id)
+            .first()
+            is not None
+        )
+
+    def update_notification_log_status(
+        self,
+        log_id: int,
+        *,
+        status: str,
+        error_code: int | None = None,
+        error_message: str | None = None,
+    ) -> NotificationLogModel | None:
+        """Update delivery status and optional error info for an existing notification log."""
+        log_row = self.db.query(NotificationLogModel).filter(NotificationLogModel.id == log_id).first()
+        if log_row is None:
+            return None
+        log_row.status = status
+        if error_code is not None:
+            log_row.error_code = error_code
+        if error_message is not None:
+            log_row.error_message = error_message
+        log_row.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(log_row)
+        return log_row
+
+    def list_notification_logs(
+        self,
+        *,
+        clinic_name: str | None = None,
+        exclude_sandbox: bool = False,
+        limit: int = 20,
+    ) -> list[NotificationLogModel]:
+        """List recent reception notification logs within current tenant scope."""
+        query = self._scope_notification_query(self.db.query(NotificationLogModel))
+        if clinic_name:
+            query = query.filter(NotificationLogModel.clinic_name == clinic_name)
+        if exclude_sandbox:
+            query = query.filter(NotificationLogModel.trigger_source != "simulator")
+        return query.order_by(NotificationLogModel.created_at.desc(), NotificationLogModel.id.desc()).limit(limit).all()
+
+    def list_notifications_for_conversation(self, conversation_id: int) -> list[NotificationLogModel]:
+        """List reception notification attempts associated with a conversation within tenant scope."""
+        query = self._scope_notification_query(self.db.query(NotificationLogModel)).filter(
+            NotificationLogModel.conversation_id == conversation_id
+        )
+        return query.order_by(NotificationLogModel.created_at.desc(), NotificationLogModel.id.desc()).all()
+
+    def get_latest_lead_notification_status_map(self, lead_ids: list[int]) -> dict[int, NotificationLogModel]:
+        """Map each lead_id to its latest notification log within tenant scope."""
+        if not lead_ids:
+            return {}
+        rows = (
+            self._scope_notification_query(self.db.query(NotificationLogModel))
+            .filter(NotificationLogModel.lead_id.in_(lead_ids))
+            .order_by(NotificationLogModel.created_at.desc(), NotificationLogModel.id.desc())
+            .all()
+        )
+        latest: dict[int, NotificationLogModel] = {}
+        for row in rows:
+            if row.lead_id is not None and row.lead_id not in latest:
+                latest[row.lead_id] = row
+        return latest
+
     def delete_data_older_than(self, days: int) -> int:
-        """LGPD routine: purge conversations and associated messages/leads older than N days."""
+        """LGPD routine: purge conversations, notification logs, and associated leads older than N days."""
         cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
         old_conversations = self.db.query(ConversationModel).filter(ConversationModel.created_at < cutoff_date).all()
 
@@ -713,10 +874,15 @@ class ChatbotRepository:
         for conv in old_conversations:
             self.db.delete(conv)
 
+        old_notifications = self.db.query(NotificationLogModel).filter(NotificationLogModel.created_at < cutoff_date).all()
+        for notif in old_notifications:
+            self.db.delete(notif)
+
         self.db.commit()
         logger.info(
-            "Rotina LGPD: %d conversas antigas e seus dados associados foram excluídos.",
+            "Rotina LGPD: %d conversas e %d logs de notificação antigos foram excluídos.",
             count,
+            len(old_notifications),
         )
         return count
 

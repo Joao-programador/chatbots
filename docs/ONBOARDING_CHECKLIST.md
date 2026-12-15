@@ -105,6 +105,26 @@ Toda a inteligência da clínica fica isolada em um único arquivo na pasta `cli
   * Confirme também que o app está inscrito na WABA (`POST /v21.0/{WABA_ID}/subscribed_apps` ➔ `{"success": true}`).
   * Valide em `https://<seu-servico>.onrender.com/health` que `"whatsapp_provider"` retorna `"MetaCloudGateway"`.
 
+- [ ] **3.5. Cadastrar Templates de Alerta à Recepção (`UTILITY`, `pt_BR`) para Janela > 24h (Erro `131047`):**
+  * Em **Gerenciador do WhatsApp ➔ Modelos de Mensagem**, crie dois templates na categoria **Utilidade (`UTILITY`)** e idioma **`pt_BR`**:
+    1. **`alerta_transbordo_clinica`** (5 variáveis: `{{1}}` clínica, `{{2}}` paciente, `{{3}}` telefone, `{{4}}` motivo, `{{5}}` última mensagem):
+       ```text
+       🚨 Alerta de Transbordo — {{1}}
+       Paciente: {{2}} ({{3}})
+       Motivo: {{4}}
+       Última mensagem: "{{5}}"
+       O robô foi pausado. Assuma o atendimento pelo WhatsApp ou painel.
+       ```
+    2. **`alerta_novo_lead_clinica`** (4 variáveis: `{{1}}` clínica, `{{2}}` paciente, `{{3}}` telefone confirmado, `{{4}}` serviço):
+       ```text
+       🔔 Novo Lead Qualificado — {{1}}
+       Paciente: {{2}}
+       Telefone: {{3}}
+       Interesse: {{4}}
+       Entre em contato para confirmar o agendamento!
+       ```
+  * No cadastro da clínica na aba **Clínica & Sandbox**, preencha um ou mais números em **Telefones da recepção** separados por vírgula (ex.: `5511999991111, 5511988882222`).
+
 *(Alternativa legada: caso utilize Evolution API v2, configure `WHATSAPP_PROVIDER=evolution`, `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME`, `WEBHOOK_SECRET` e envie o segredo exclusivamente via cabeçalho `X-Webhook-Secret` ou `apikey` para `/webhook/evolution`.)*
 
 ---

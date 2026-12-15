@@ -1,7 +1,18 @@
 """Abstract interface for WhatsApp gateways (Evolution API v2, Meta Cloud API, Mock)."""
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+
+
+def sanitize_template_parameter(value: str | None, *, fallback: str = "Não informado", max_length: int = 240) -> str:
+    """Normalize text for Meta template body parameters (no newlines, tabs, >4 spaces, or empty strings)."""
+    collapsed = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not collapsed:
+        return fallback
+    if len(collapsed) > max_length:
+        return collapsed[: max_length - 3].rstrip() + "..."
+    return collapsed
 
 
 @dataclass
@@ -11,6 +22,7 @@ class SendMessageResult:
     success: bool
     message_id: str | None = None
     error: str | None = None
+    error_code: int | None = None
 
 
 class WhatsAppGateway(ABC):
@@ -27,6 +39,19 @@ class WhatsAppGateway(ABC):
         Returns:
             SendMessageResult with delivery status.
         """
+
+    async def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        language_code: str = "pt_BR",
+        body_params: list[str] | None = None,
+    ) -> SendMessageResult:
+        """Send an approved WhatsApp Message Template (overridden by providers that support templates)."""
+        return SendMessageResult(
+            success=False,
+            error="Envio de Message Template não suportado pelo provedor WhatsApp ativo.",
+        )
 
     @abstractmethod
     async def fetch_media_bytes(self, message_id: str) -> bytes:

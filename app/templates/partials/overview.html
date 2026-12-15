@@ -124,4 +124,79 @@
     </div>
   </section>
   {% endif %}
+
+  <!-- Historico de Alertas Ativos a Recepcao (WhatsApp) -->
+  <section aria-label="Alertas ativos para a recepção" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-xs font-semibold text-slate-200 uppercase tracking-wide">Alertas Ativos à Recepção (WhatsApp)</h3>
+        <p class="text-[11px] text-slate-400">Auditoria de envios para a equipe e fallback automático de Template Meta (131047).</p>
+      </div>
+      <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
+        {{ notification_logs | length if notification_logs is defined else 0 }} registro(s) recente(s)
+      </span>
+    </div>
+
+    {% if notification_logs %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="border-b border-slate-800 text-slate-300">
+            <th class="py-2 pr-3">Quando</th>
+            <th class="py-2 px-2">Clínica</th>
+            <th class="py-2 px-2">Evento</th>
+            <th class="py-2 px-2">Recepção</th>
+            <th class="py-2 px-2">Modo</th>
+            <th class="py-2 pl-2 text-right">Status Meta</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for nlog in notification_logs %}
+          <tr class="border-b border-slate-800/60 last:border-b-0">
+            <td class="py-2 pr-3 text-slate-400 whitespace-nowrap font-mono text-[11px]">
+              {{ nlog.created_at.strftime("%d/%m %H:%M") if nlog.created_at else "-" }}
+            </td>
+            <td class="py-2 px-2 text-slate-200">{{ nlog.clinic_name }}</td>
+            <td class="py-2 px-2 whitespace-nowrap">
+              {% if nlog.event_type == "handoff" %}
+              <span class="px-2 py-0.5 rounded text-[11px] bg-rose-950 text-rose-200 border border-rose-800">Transbordo</span>
+              {% else %}
+              <span class="px-2 py-0.5 rounded text-[11px] bg-emerald-950 text-emerald-300 border border-emerald-800">Novo Lead</span>
+              {% endif %}
+              {% if nlog.trigger_source == "simulator" %}
+              <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-200 border border-amber-800">Simulador</span>
+              {% endif %}
+            </td>
+            <td class="py-2 px-2 font-mono text-[11px] text-slate-300">{{ nlog.recipient_phone | mask_phone }}</td>
+            <td class="py-2 px-2 text-slate-300 whitespace-nowrap">
+              {% if nlog.delivery_mode == "template" %}
+              <span class="font-mono text-[11px] text-sky-200">Template ({{ nlog.template_name or "-" }})</span>
+              {% else %}
+              <span class="text-[11px]">Texto livre</span>
+              {% endif %}
+            </td>
+            <td class="py-2 pl-2 text-right whitespace-nowrap">
+              {% if nlog.status in ["delivered", "read"] %}
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
+                {{ "Lido" if nlog.status == "read" else "Entregue" }}
+              </span>
+              {% elif nlog.status == "sent" %}
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-950 text-sky-200 border border-sky-800">Enviado</span>
+              {% elif nlog.status == "retried_template" %}
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-200 border border-amber-800">131047 -&gt; Template</span>
+              {% else %}
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950 text-rose-200 border border-rose-800" title="{{ nlog.error_message or '' }}">
+                Falha{% if nlog.error_code %} ({{ nlog.error_code }}){% endif %}
+              </span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Nenhum alerta para a recepção registrado para os filtros atuais.</p>
+    {% endif %}
+  </section>
 </div>

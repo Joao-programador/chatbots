@@ -106,18 +106,49 @@ class EvolutionGateway(WhatsAppGateway):
 
 
 class MockWhatsAppGateway(WhatsAppGateway):
-    """Mock gateway recording outgoing messages for unit testing without network calls."""
+    """Mock gateway recording outgoing messages and templates for unit testing without network calls."""
 
-    def __init__(self, should_fail: bool = False):
+    def __init__(self, should_fail: bool = False, simulate_131047_on_text: bool = False):
         self.sent_messages: list[tuple[str, str]] = []
+        self.sent_templates: list[dict] = []
         self.mock_media: dict[str, bytes] = {}
         self.should_fail = should_fail
+        self.simulate_131047_on_text = simulate_131047_on_text
+        self._seq = 0
 
     async def send_text_message(self, to_phone: str, text: str) -> SendMessageResult:
         if self.should_fail:
             return SendMessageResult(success=False, error="Mock gateway simulated error.")
+        if self.simulate_131047_on_text:
+            return SendMessageResult(
+                success=False,
+                error="Meta Graph Error (code=131047, subcode=None): Re-engagement message",
+                error_code=131047,
+            )
+        self._seq += 1
         self.sent_messages.append((clean_phone_number(to_phone), text))
-        return SendMessageResult(success=True, message_id="mock_msg_12345")
+        return SendMessageResult(success=True, message_id=f"mock_msg_{self._seq}")
+
+    async def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        language_code: str = "pt_BR",
+        body_params: list[str] | None = None,
+    ) -> SendMessageResult:
+        if self.should_fail:
+            return SendMessageResult(success=False, error="Mock template simulated error.")
+        self._seq += 1
+        cleaned_phone = clean_phone_number(to_phone)
+        self.sent_templates.append(
+            {
+                "to_phone": cleaned_phone,
+                "template_name": template_name,
+                "language_code": language_code,
+                "body_params": list(body_params or []),
+            }
+        )
+        return SendMessageResult(success=True, message_id=f"mock_tpl_{self._seq}")
 
     async def fetch_media_bytes(self, message_id: str) -> bytes:
         if self.should_fail:

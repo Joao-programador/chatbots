@@ -3,12 +3,13 @@
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 import httpx
 
 from app.services.lead_service import mask_phone
-from app.whatsapp.base import SendMessageResult, WhatsAppGateway
+from app.whatsapp.base import SendMessageResult, WhatsAppGateway, sanitize_template_parameter
 from app.whatsapp.evolution import clean_phone_number
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,8 @@ def _extract_meta_error(response: httpx.Response) -> tuple[int | None, str]:
         data = response.json()
         err = data.get("error", {})
         if isinstance(err, dict):
-            code = err.get("code")
+            raw_code = err.get("code")
+            code = int(raw_code) if raw_code is not None and str(raw_code).lstrip("-").isdigit() else None
             subcode = err.get("error_subcode")
             msg = err.get("message") or response.text
             return code, f"Meta Graph Error (code={code}, subcode={subcode}): {msg}"
@@ -81,33 +83,28 @@ class MetaCloudGateway(WhatsAppGateway):
             transport=self.transport,
         )
 
-    async def _post_text(self, client: httpx.AsyncClient, url: str, target_phone: str, text: str) -> httpx.Response:
-        payload = {
-            "messaging_product": "whatsapp",
-            "recipient_type": "individual",
-            "to": target_phone,
-            "type": "text",
-            "text": {
-                "preview_url": False,
-                "body": text,
-            },
-        }
-        return await client.post(url, json=payload, headers=self._headers())
-
-    async def send_text_message(self, to_phone: str, text: str) -> SendMessageResult:
-        """Send plain text message via Meta Cloud API POST /{version}/{phone_number_id}/messages."""
+    async def _send_payload_with_retries(
+        self,
+        to_phone: str,
+        payload_builder: Callable[[str], dict],
+    ) -> SendMessageResult:
+        """Send a Meta /messages payload with selective retries, error code capture, and 131030 BR fallback."""
         if not VALID_PHONE_NUMBER_ID_RE.match(self.phone_number_id):
             raise ValueError("Invalid Meta phone_number_id.")
         phone_digits = clean_phone_number(to_phone)
+        if not phone_digits:
+            return SendMessageResult(success=False, error="Número de destino inválido.")
+
         url = f"{self._base_url}/{self.phone_number_id}/messages"
         tried_br_fallback = False
         current_target = phone_digits
 
         last_error_msg: str = "Erro desconhecido ao enviar mensagem pela Meta Cloud API"
+        last_error_code: int | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 async with self._build_client() as client:
-                    response = await self._post_text(client, url, current_target, text)
+                    response = await client.post(url, json=payload_builder(current_target), headers=self._headers())
 
                     # Sandbox resilience: handle Brazilian 9th-digit mismatch (error 131030)
                     if response.status_code == 400 and not tried_br_fallback:
@@ -122,7 +119,11 @@ class MetaCloudGateway(WhatsAppGateway):
                                 )
                                 tried_br_fallback = True
                                 current_target = variant
-                                response = await self._post_text(client, url, current_target, text)
+                                response = await client.post(
+                                    url,
+                                    json=payload_builder(current_target),
+                                    headers=self._headers(),
+                                )
 
                     if response.is_success:
                         data = response.json()
@@ -130,7 +131,8 @@ class MetaCloudGateway(WhatsAppGateway):
                         message_id = messages[0].get("id") if messages else None
                         return SendMessageResult(success=True, message_id=message_id)
 
-                    _, error_detail = _extract_meta_error(response)
+                    error_code, error_detail = _extract_meta_error(response)
+                    last_error_code = error_code
                     last_error_msg = error_detail
                     logger.warning(
                         "Falha ao enviar mensagem via Meta Cloud API (tentativa %d/%d): %s",
@@ -141,7 +143,7 @@ class MetaCloudGateway(WhatsAppGateway):
 
                     # Do not retry client/auth errors (4xx except 429 rate-limit)
                     if 400 <= response.status_code < 500 and response.status_code != 429:
-                        return SendMessageResult(success=False, error=error_detail)
+                        return SendMessageResult(success=False, error=error_detail, error_code=error_code)
             except Exception as e:
                 last_error_msg = str(e)
                 logger.warning(
@@ -155,7 +157,60 @@ class MetaCloudGateway(WhatsAppGateway):
                 await asyncio.sleep(1.0)
 
         logger.error("Erro fatal ao enviar mensagem via Meta para %s: %s", mask_phone(phone_digits), last_error_msg)
-        return SendMessageResult(success=False, error=last_error_msg)
+        return SendMessageResult(success=False, error=last_error_msg, error_code=last_error_code)
+
+    async def send_text_message(self, to_phone: str, text: str) -> SendMessageResult:
+        """Send plain text message via Meta Cloud API POST /{version}/{phone_number_id}/messages."""
+
+        def _build_text_payload(target_phone: str) -> dict:
+            return {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": target_phone,
+                "type": "text",
+                "text": {
+                    "preview_url": False,
+                    "body": text,
+                },
+            }
+
+        return await self._send_payload_with_retries(to_phone, _build_text_payload)
+
+    async def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        language_code: str = "pt_BR",
+        body_params: list[str] | None = None,
+    ) -> SendMessageResult:
+        """Send an approved WhatsApp Message Template via Meta Graph API v21.0 (handles 131047 re-engagement)."""
+        cleaned_template = (template_name or "").strip()
+        if not cleaned_template:
+            raise ValueError("Meta template_name cannot be empty.")
+        cleaned_lang = (language_code or "pt_BR").strip() or "pt_BR"
+        sanitized_params = [sanitize_template_parameter(item) for item in (body_params or [])]
+
+        def _build_template_payload(target_phone: str) -> dict:
+            template_obj: dict = {
+                "name": cleaned_template,
+                "language": {"code": cleaned_lang},
+            }
+            if sanitized_params:
+                template_obj["components"] = [
+                    {
+                        "type": "body",
+                        "parameters": [{"type": "text", "text": val} for val in sanitized_params],
+                    }
+                ]
+            return {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": target_phone,
+                "type": "template",
+                "template": template_obj,
+            }
+
+        return await self._send_payload_with_retries(to_phone, _build_template_payload)
 
     async def fetch_media_bytes(self, media_id: str) -> bytes:
         """Download binary media via Meta Cloud API (two-step: metadata URL lookup + binary fetch)."""

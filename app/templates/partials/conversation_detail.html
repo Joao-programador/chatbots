@@ -100,6 +100,17 @@
   </div>
   {% endif %}
 
+  {% if detail.notifications %}
+  <div class="mx-4 mt-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center gap-2 text-[11px]">
+    <span class="text-slate-400 font-medium">Alertas à recepção:</span>
+    {% for notif in detail.notifications[:4] %}
+    <span class="px-2 py-0.5 rounded border {% if notif.status in ['delivered', 'read', 'sent'] %}bg-emerald-950/70 text-emerald-200 border-emerald-800{% elif notif.status == 'retried_template' %}bg-amber-950/70 text-amber-200 border-amber-800{% else %}bg-rose-950/70 text-rose-200 border-rose-800{% endif %}">
+      {{ "Transbordo" if notif.event_type == "handoff" else "Lead" }} • {{ notif.delivery_mode }} • {{ notif.recipient_phone | mask_phone }} ({{ notif.status }}{% if notif.error_code %} {{ notif.error_code }}{% endif %})
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <!-- Linha do tempo de mensagens -->
   <div class="flex-1 p-4 space-y-3 overflow-y-auto max-h-[420px]">
     {% if detail.messages %}

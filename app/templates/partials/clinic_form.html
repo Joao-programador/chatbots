@@ -103,15 +103,16 @@
     </div>
 
     <div>
-      <label for="clinic-notif-input" class="block font-medium text-slate-200 mb-1.5">Telefone da recepção (alertas) *</label>
+      <label for="clinic-notif-input" class="block font-medium text-slate-200 mb-1.5">Telefones da recepção (alertas) *</label>
       <input
         id="clinic-notif-input"
         type="text"
         name="notification_phone"
         required
         value="{{ form_data.notification_phone }}"
-        placeholder="5511999991111"
+        placeholder="5511999991111, 5511988882222"
         class="field-control w-full min-h-[42px] bg-slate-900 text-slate-50 placeholder:text-slate-400 rounded-xl px-3.5 py-2 border border-slate-700 hover:border-slate-600 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+      <p class="text-[11px] text-slate-400 mt-1">Separe múltiplos números por vírgula (ex.: 5511999991111, 5511988882222).</p>
     </div>
 
     <div class="sm:col-span-2">
@@ -312,6 +313,104 @@
         </div>
       </div>
       {% endfor %}
+    </div>
+  </div>
+
+  <!-- Notificacoes Ativas & Templates Meta (131047) -->
+  <div class="space-y-3 pt-3 border-t border-slate-800 text-xs">
+    <input type="hidden" name="notification_form_submitted" value="1">
+    <div>
+      <h4 class="text-xs font-semibold text-white uppercase tracking-wide">Notificações Ativas &amp; Templates Meta (131047)</h4>
+      <p class="text-[11px] text-slate-400 mt-0.5">
+        Controle quais eventos disparam WhatsApp para a recepção e quais templates aprovados serão usados após a janela de 24h.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-200 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="notify_on_handoff"
+          value="true"
+          {% if form_data.notify_on_handoff %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+        <span>
+          <strong class="block text-slate-100">Alertar em transbordo humano</strong>
+          <span class="text-[11px] text-slate-400">Envia alerta imediato em dor, reclamação ou pedido de atendente.</span>
+        </span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-200 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="notify_on_qualified_lead"
+          value="true"
+          {% if form_data.notify_on_qualified_lead %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+        <span>
+          <strong class="block text-slate-100">Alertar em novo lead qualificado</strong>
+          <span class="text-[11px] text-slate-400">Envia resumo quando Nome, Telefone e Serviço forem preenchidos.</span>
+        </span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-200 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="allow_simulator_notifications"
+          value="true"
+          {% if form_data.allow_simulator_notifications %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+        <span>
+          <strong class="block text-slate-100">Permitir disparos reais via Simulador</strong>
+          <span class="text-[11px] text-slate-400">Desligado por padrão. Só envia no /chat se também marcar o checkbox lá.</span>
+        </span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-200 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="notification_use_template_always"
+          value="true"
+          {% if form_data.notification_use_template_always %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+        <span>
+          <strong class="block text-slate-100">Usar sempre Template Meta</strong>
+          <span class="text-[11px] text-slate-400">Desmarcado = Opção A (tenta texto rico e faz fallback em erro 131047).</span>
+        </span>
+      </label>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <label for="clinic-handoff-tpl-input" class="block font-medium text-slate-200 mb-1">Template de transbordo</label>
+        <input
+          id="clinic-handoff-tpl-input"
+          type="text"
+          name="handoff_template_name"
+          value="{{ form_data.handoff_template_name or '' }}"
+          placeholder="alerta_transbordo_clinica"
+          class="field-control w-full min-h-[40px] bg-slate-900 text-slate-50 placeholder:text-slate-500 font-mono rounded-xl px-3 py-1.5 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+      </div>
+      <div>
+        <label for="clinic-lead-tpl-input" class="block font-medium text-slate-200 mb-1">Template de novo lead</label>
+        <input
+          id="clinic-lead-tpl-input"
+          type="text"
+          name="lead_template_name"
+          value="{{ form_data.lead_template_name or '' }}"
+          placeholder="alerta_novo_lead_clinica"
+          class="field-control w-full min-h-[40px] bg-slate-900 text-slate-50 placeholder:text-slate-500 font-mono rounded-xl px-3 py-1.5 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+      </div>
+      <div>
+        <label for="clinic-tpl-lang-input" class="block font-medium text-slate-200 mb-1">Idioma do template</label>
+        <input
+          id="clinic-tpl-lang-input"
+          type="text"
+          name="template_language"
+          value="{{ form_data.template_language or 'pt_BR' }}"
+          placeholder="pt_BR"
+          class="field-control w-full min-h-[40px] bg-slate-900 text-slate-50 placeholder:text-slate-500 font-mono rounded-xl px-3 py-1.5 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/35">
+      </div>
     </div>
   </div>
 

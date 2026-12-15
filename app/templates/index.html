@@ -755,15 +755,26 @@
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                <input
-                  id="from-me-toggle"
-                  type="checkbox"
-                  name="from_me"
-                  value="true"
-                  class="w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
-                <span>Enviar como <strong>Recepcionista da Clínica</strong> (<code class="text-sky-200">fromMe</code>, pausa automática)</span>
-              </label>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <input
+                    id="from-me-toggle"
+                    type="checkbox"
+                    name="from_me"
+                    value="true"
+                    class="w-4 h-4 rounded bg-slate-950 border-slate-600 text-emerald-500 cursor-pointer">
+                  <span>Enviar como <strong>Recepcionista da Clínica</strong> (<code class="text-sky-200">fromMe</code>, pausa automática)</span>
+                </label>
+                <label class="flex items-center gap-2 text-xs text-amber-200 cursor-pointer select-none">
+                  <input
+                    id="sim-real-notif-toggle"
+                    type="checkbox"
+                    name="send_real_notifications"
+                    value="true"
+                    class="w-4 h-4 rounded bg-slate-950 border-slate-600 text-amber-500 cursor-pointer">
+                  <span>Disparar alerta real à recepção neste teste</span>
+                </label>
+              </div>
               <span class="text-xs text-slate-400">Clínica simulada: <strong id="sim-clinic-label" class="text-slate-200">{{ clinic_slug }}</strong></span>
             </div>
           </form>
@@ -1313,6 +1324,10 @@
       document.getElementById("sim-session-id").value = sessionId;
       document.getElementById("reset-session-id").value = sessionId;
       document.getElementById("sim-clinic-label").textContent = slug;
+      const realNotifToggle = document.getElementById("sim-real-notif-toggle");
+      if (realNotifToggle) {
+        realNotifToggle.checked = false;
+      }
     }
 
     function selectClinicForSimulator(slug) {

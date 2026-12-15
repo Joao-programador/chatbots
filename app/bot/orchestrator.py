@@ -19,7 +19,7 @@ from app.db.models import ConversationModel
 from app.db.repository import ChatbotRepository
 from app.llm.base import LLMMessage, LLMProvider, LLMProviderError
 from app.llm.factory import get_llm_provider
-from app.services.lead_service import LeadService, mask_phone
+from app.services.lead_service import LeadService, PendingNotification, mask_phone
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +112,7 @@ class ConversationOrchestrator:
         db: Session | None = None,
         clinic_config: ClinicConfig | None = None,
         clinic_id: int | None = None,
+        pending_notifications: list[PendingNotification] | None = None,
     ) -> BotResponse:
         """Transcribe an incoming WhatsApp audio message and process it, or politely ask for text on failure."""
         active_config = clinic_config or self.clinic_config
@@ -216,6 +217,7 @@ class ConversationOrchestrator:
                 clinic_config=active_config,
                 clinic_id=clinic_id,
                 _skip_rate_limit=True,
+                pending_notifications=pending_notifications,
             )
         except Exception as err:
             logger.warning("Falha ao transcrever áudio para contato %s: %s", mask_phone(user_phone or session_id), err)
@@ -272,6 +274,7 @@ class ConversationOrchestrator:
         clinic_config: ClinicConfig | None = None,
         clinic_id: int | None = None,
         _skip_rate_limit: bool = False,
+        pending_notifications: list[PendingNotification] | None = None,
     ) -> BotResponse:
         """Process incoming message (from patient or clinic staff) through the pipeline.
 
@@ -468,6 +471,10 @@ class ConversationOrchestrator:
                     reason=trigger.reason,
                     last_message=cleaned_text,
                     patient_name=current_lead.name,
+                    clinic_id=conv.clinic_id or clinic_id,
+                    conversation_id=conv.id,
+                    lead_id=conv.lead.id if conv.lead else None,
+                    pending_notifications=pending_notifications,
                 )
                 return BotResponse(
                     reply=trigger.reply,
@@ -558,11 +565,13 @@ class ConversationOrchestrator:
             )
 
             # 14. Update lead qualification in database and check completion
-            self.lead_service.process_qualification_turn(
+            updated_lead, _ = self.lead_service.process_qualification_turn(
                 repository=repo,
                 conversation_id=conv.id,
                 clinic_config=active_config,
                 lead_fields=bot_response.lead_fields,
+                clinic_id=conv.clinic_id or clinic_id,
+                pending_notifications=pending_notifications,
             )
 
             # 15. Handle LLM-triggered handoff state
@@ -579,6 +588,10 @@ class ConversationOrchestrator:
                     reason=reason,
                     last_message=cleaned_text,
                     patient_name=bot_response.lead_fields.name or current_lead.name,
+                    clinic_id=conv.clinic_id or clinic_id,
+                    conversation_id=conv.id,
+                    lead_id=updated_lead.id if updated_lead else (conv.lead.id if conv.lead else None),
+                    pending_notifications=pending_notifications,
                 )
 
             # 16. Handle opt-out in LLM response
@@ -621,6 +634,10 @@ class ConversationOrchestrator:
                     reason="not_understood_twice",
                     last_message=cleaned_text,
                     patient_name=current_lead.name,
+                    clinic_id=conv.clinic_id or clinic_id,
+                    conversation_id=conv.id,
+                    lead_id=updated_lead.id if updated_lead else (conv.lead.id if conv.lead else None),
+                    pending_notifications=pending_notifications,
                 )
 
             return bot_response

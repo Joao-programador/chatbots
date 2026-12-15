@@ -94,7 +94,7 @@ class ClinicModel(Base):
     name = Column(String(150), nullable=False)
     address = Column(String(300), nullable=False)
     phone = Column(String(50), nullable=False)
-    notification_phone = Column(String(50), nullable=False)
+    notification_phone = Column(Text, nullable=False)
     business_hours = Column(String(250), nullable=False)
     tone_of_voice = Column(String(300), nullable=False)
     cancellation_policy = Column(String(300), nullable=False)
@@ -103,8 +103,42 @@ class ClinicModel(Base):
     services = Column(JSON, nullable=False, default=list)
     prohibited_topics = Column(JSON, nullable=False, default=list)
     meta_phone_number_id = Column(String(100), unique=True, index=True, nullable=True)
+    notify_on_handoff = Column(Boolean, default=True, nullable=False)
+    notify_on_qualified_lead = Column(Boolean, default=True, nullable=False)
+    allow_simulator_notifications = Column(Boolean, default=False, nullable=False)
+    notification_use_template_always = Column(Boolean, default=False, nullable=False)
+    handoff_template_name = Column(String(120), default="", nullable=False)
+    lead_template_name = Column(String(120), default="", nullable=False)
+    template_language = Column(String(20), default="pt_BR", nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     is_default = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class NotificationLogModel(Base):
+    """Persistent audit log for active WhatsApp alerts sent to clinic reception staff."""
+
+    __tablename__ = "notification_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    clinic_id = Column(Integer, ForeignKey("clinics.id", ondelete="RESTRICT"), index=True, nullable=True)
+    clinic_name = Column(String(150), index=True, nullable=False)
+    conversation_id = Column(Integer, ForeignKey("conversations.id", ondelete="SET NULL"), index=True, nullable=True)
+    lead_id = Column(Integer, ForeignKey("leads.id", ondelete="SET NULL"), index=True, nullable=True)
+    event_type = Column(String(30), index=True, nullable=False)  # "handoff" | "qualified_lead"
+    trigger_source = Column(String(30), index=True, nullable=False, default="whatsapp")  # "whatsapp" | "simulator"
+    recipient_phone = Column(String(50), index=True, nullable=False)
+    delivery_mode = Column(String(20), nullable=False)  # "text" | "template"
+    template_name = Column(String(120), nullable=True)
+    template_language = Column(String(20), nullable=True)
+    template_parameters = Column(JSON, nullable=False, default=list)
+    status = Column(String(30), index=True, nullable=False, default="pending")
+    meta_message_id = Column(String(150), unique=True, index=True, nullable=True)
+    meta_phone_number_id = Column(String(100), nullable=True)
+    error_code = Column(Integer, nullable=True)
+    error_message = Column(Text, nullable=True)
+    fallback_from_log_id = Column(Integer, ForeignKey("notification_logs.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

@@ -69,13 +69,13 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
   - [x] Login por sessão DB (`scrypt`, Admin Agência vs Operador Clínica com `TenantScope`) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`, `/admin/*`
   - [x] Proteção CSRF pré-login e autenticada, validação *fail-closed* de `META_APP_SECRET` (`X-Hub-Signature-256`), hardening de webhooks/guardrails/áudio/WYSIWYG e `/admin/lgpd-cleanup`
 
+- [x] **Fase 14: Notificações Ativas & Templates Meta (`131047`)** *(Concluída)*
+  - [x] `NotificationService` conectado ao `MetaCloudGateway` para múltiplos `notification_phone`, com chaves por evento/clínica e trava dupla no Simulador `/chat`
+  - [x] Suporte a Message Templates (`type="template"`), fallback automático em erro `131047` síncrono e assíncrono (`statuses[]`), auditoria `notification_logs` no painel e guia copy-paste de templates `UTILITY`
+
 ---
 
 ## Próximas Fases até Vários Clientes (Sob `/gsd-python-workflow`)
-
-- [ ] **Fase 14: Notificações Ativas & Templates Meta (`131047`)** *(Prioridade 2 — Alto ROI)*
-  - [ ] Conectar `NotificationService` ao `MetaCloudGateway` para avisar `notification_phone` em transbordos e leads qualificados
-  - [ ] Suporte a Message Templates (`type="template"`) para reengajamento após janela de 24h (`131047`)
 
 - [ ] **Fase 15: Agendamento Real, Agenda & Lembretes** *(Prioridade 3 — Conversão)*
   - [ ] Integração Google Calendar / webhook de agenda por clínica para consultar horários reais livres

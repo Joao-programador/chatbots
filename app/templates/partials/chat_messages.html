@@ -57,5 +57,11 @@
     <span aria-hidden="true">|</span>
     <span>Lead: <strong class="text-slate-100">{{ response.lead_fields.name or "Pendente" }}</strong> ({{ response.lead_fields.desired_service or "A definir" }})</span>
   </div>
+
+  {% if notification_feedback %}
+  <div class="mt-1.5 px-3 py-1.5 rounded-lg text-[11px] border {% if notification_feedback.kind == 'sent' %}bg-emerald-950/80 border-emerald-800 text-emerald-200{% elif notification_feedback.kind in ['blocked', 'failed'] %}bg-rose-950/80 border-rose-800 text-rose-200{% elif notification_feedback.kind == 'partial' %}bg-amber-950/80 border-amber-800 text-amber-200{% else %}bg-slate-950 border-slate-800 text-slate-300{% endif %}">
+    <strong>Alerta Recepção:</strong> {{ notification_feedback.message }}
+  </div>
+  {% endif %}
 </div>
 {% endif %}

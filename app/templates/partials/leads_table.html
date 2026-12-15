@@ -8,10 +8,12 @@
         <th class="py-2.5 px-3">Serviço</th>
         <th class="py-2.5 px-3">Clínica</th>
         <th class="py-2.5 px-3 text-center">Status</th>
+        <th class="py-2.5 px-3 text-center">Alerta Recepção</th>
       </tr>
     </thead>
     <tbody>
       {% for lead in leads %}
+      {% set lnotif = lead_notif_map.get(lead.id) if lead_notif_map is defined else None %}
       <tr class="border-b border-slate-800/60 hover:bg-slate-800/40 text-xs">
         <td class="py-2.5 px-3 font-medium text-white">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -29,6 +31,23 @@
           <span class="inline-block px-2 py-0.5 text-xs bg-emerald-950 text-emerald-300 rounded font-semibold border border-emerald-800">Completo</span>
           {% else %}
           <span class="inline-block px-2 py-0.5 text-xs bg-amber-950 text-amber-200 rounded font-semibold border border-amber-800">Em qualificação</span>
+          {% endif %}
+        </td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+          {% if lnotif %}
+            {% if lnotif.status in ["delivered", "read"] %}
+            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold">Entregue</span>
+            {% elif lnotif.status == "sent" %}
+            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-sky-950 text-sky-200 border border-sky-800 font-semibold">Enviado</span>
+            {% elif lnotif.status == "retried_template" %}
+            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-amber-950 text-amber-200 border border-amber-800 font-semibold">Template (131047)</span>
+            {% else %}
+            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-rose-950 text-rose-200 border border-rose-800 font-semibold">Falha{% if lnotif.error_code %} {{ lnotif.error_code }}{% endif %}</span>
+            {% endif %}
+          {% elif lead.team_notified %}
+          <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-slate-800 text-slate-300 border border-slate-700">Registrado</span>
+          {% else %}
+          <span class="text-slate-500">-</span>
           {% endif %}
         </td>
       </tr>

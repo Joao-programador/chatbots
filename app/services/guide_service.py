@@ -436,8 +436,8 @@ def build_live_rules_snapshot() -> dict:
         },
         {
             "step": "9",
-            "title": "Persistência & Resposta WhatsApp",
-            "detail": "Salva mensagens e Lead no Supabase/SQLite e envia via MetaCloudGateway registrando status.",
+            "title": "Persistência, Resposta & Alerta Recepção",
+            "detail": "Salva no banco, responde ao paciente e dispara alerta ativo à recepção com fallback automático para Template (131047).",
         },
     ]
 
@@ -628,6 +628,27 @@ def build_live_rules_snapshot() -> dict:
             "purpose": "Obrigatória em POST /webhook/meta (fail-closed) para validar HMAC X-Hub-Signature-256.",
         },
         {
+            "name": "META_HANDOFF_TEMPLATE_NAME",
+            "category": "Meta Templates",
+            "configured": bool(settings.meta_handoff_template_name),
+            "safe_preview": settings.meta_handoff_template_name or "Não configurado",
+            "purpose": "Template UTILITY padrão para alertas de transbordo fora da janela de 24h (erro 131047).",
+        },
+        {
+            "name": "META_LEAD_TEMPLATE_NAME",
+            "category": "Meta Templates",
+            "configured": bool(settings.meta_lead_template_name),
+            "safe_preview": settings.meta_lead_template_name or "Não configurado",
+            "purpose": "Template UTILITY padrão para alertas de novo lead qualificado fora da janela de 24h (erro 131047).",
+        },
+        {
+            "name": "META_TEMPLATE_LANGUAGE",
+            "category": "Meta Templates",
+            "configured": bool(settings.meta_template_language),
+            "safe_preview": settings.meta_template_language or "pt_BR",
+            "purpose": "Idioma padrão dos Message Templates cadastrados no Meta Business Manager.",
+        },
+        {
             "name": "WEBHOOK_SECRET",
             "category": "Segurança",
             "configured": bool(settings.webhook_secret),
@@ -694,8 +715,8 @@ def build_live_rules_snapshot() -> dict:
         {
             "code": "Meta Erro 131030 / 131047",
             "title": "9º Dígito Sandbox & Janela de 24h",
-            "cause": "131030 ocorre em divergência do 9 no Brasil (já tratado automaticamente no MetaCloudGateway). 131047 ocorre após 24h ou conversa em número diferente.",
-            "fix": "Em testes, chamar diretamente o número conectado; em produção pós-24h, usar Templates aprovados (Fase 14).",
+            "cause": "131030 ocorre em divergência do 9 no Brasil. 131047 ocorre após 24h sem mensagem do destinatário (comum na recepção).",
+            "fix": "Ambos são tratados no MetaCloudGateway: 131030 alterna o 9º dígito; 131047 dispara fallback automático para Message Template aprovado (Fase 14).",
         },
         {
             "code": "Supabase Pooler IPv4",
@@ -900,8 +921,8 @@ def build_roadmap_timeline() -> dict:
                 {
                     "number": 12,
                     "title": "Central de Conhecimento & Roadmap no Admin",
-                    "status": "current",
-                    "priority": "Em andamento (Atual)",
+                    "status": "done",
+                    "priority": "Concluída",
                     "summary": "4ª aba 'Guia & Roadmap' reunindo todos os arquivos do projeto, regras vivas e plano até escala.",
                     "business_value": "Autonomia total pela interface web sem precisar abrir pastas ou arquivos locais.",
                     "deliverables": [
@@ -921,39 +942,33 @@ def build_roadmap_timeline() -> dict:
                 {
                     "number": 13,
                     "title": "Segurança, Login & Controle de Acesso",
-                    "status": "upcoming",
-                    "priority": "Prioridade 1 — Bloqueador de Escala",
+                    "status": "done",
+                    "priority": "Concluída",
                     "summary": (
-                        "Autenticação no painel administrativo e validação criptográfica obrigatória dos webhooks Meta. "
-                        "Auditoria SEC-01 a SEC-18, modelo de papéis (agency_admin / clinic_operator) e 10 testes adversariais já mapeados."
+                        "Autenticação scrypt + sessões DB, CSRF, papéis (agency_admin / clinic_operator), "
+                        "isolamento multi-tenant, HMAC fail-closed na Meta e RLS no Supabase."
                     ),
-                    "business_value": "Impede que terceiros na internet acessem dados de pacientes, leads ou editem clínicas.",
-                    "when_to_build": "Antes de entregar acesso do painel para qualquer cliente ou divulgar a URL pública.",
-                    "risk_if_skipped": "Exposição pública de leads/conversas (LGPD) e alteração não autorizada de preços.",
+                    "business_value": "Impede acesso externo não autorizado a leads/conversas e isola cada clínica.",
                     "deliverables": [
-                        "Aplicar plano de correções SEC-01 a SEC-18 (RLS Supabase, LGPD purge, HMAC fail-closed e #reativar seguro)",
-                        "Login por sessão (cookie HttpOnly + hash forte) para agency_admin e clinic_operator isolado por clínica",
-                        "Proteção de /, /dashboard/*, /leads, /metrics e /leads/export.csv + CSRF e validar os 10 testes em tests/test_security_adversarial.py",
+                        "Login por sessão DB (scrypt, cookie HttpOnly/__Host-, rate limit 429) e CSRF em todas as rotas POST",
+                        "Isolamento TenantScope no repositório, HMAC fail-closed (X-Hub-Signature-256) e /admin/lgpd-cleanup",
+                        "RLS habilitado no Supabase e suíte adversarial (SEC-01 a SEC-18) validada",
                     ],
-                    "files_or_routes": ["app/auth/ (novo)", "GET/POST /login", "POST /webhook/meta"],
-                    "gsd_prompt": "/gsd-python-workflow Leia .planning/STATE.md, .planning/ROADMAP.md e .planning/PROJECT.md. Vamos iniciar a Fase 13 (Discuss): autenticação por sessão, isolamento por clínica e validação obrigatória de META_APP_SECRET.",
+                    "files_or_routes": ["app/auth.py", "GET/POST /login", "POST /webhook/meta"],
                 },
                 {
                     "number": 14,
                     "title": "Notificações Ativas & Templates Meta (131047)",
-                    "status": "upcoming",
-                    "priority": "Prioridade 2 — Alto ROI Imediato",
-                    "summary": "Envio real de alertas no WhatsApp da recepção e suporte a Message Templates aprovados pós-24h.",
-                    "business_value": "A recepcionista é avisada na hora no WhatsApp quando surge urgência ou lead pronto.",
-                    "when_to_build": "Logo após a Fase 13, antes de ativar as primeiras clínicas pagantes em produção.",
-                    "risk_if_skipped": "Leads qualificados ou urgências ficam parados no painel se a equipe não olhar a tela; bloqueio 131047 após 24h.",
+                    "status": "done",
+                    "priority": "Concluída",
+                    "summary": "Envio real de alertas para múltiplos números da recepção via MetaCloudGateway com fallback automático em erro 131047.",
+                    "business_value": "A recepcionista é avisada na hora no WhatsApp em urgências ou leads prontos, mesmo fora da janela de 24h.",
                     "deliverables": [
-                        "Conectar NotificationService ao MetaCloudGateway para alertar notification_phone em tempo real",
-                        "Suporte a envio de Message Templates (type='template') para avisos fora da janela de 24h",
-                        "Registro de auditoria de alertas enviados e fallback caso a equipe não receba mensagem livre",
+                        "Múltiplos telefones de recepção + chaves por clínica (transbordo, lead, simulador e sempre-template)",
+                        "MetaCloudGateway.send_template_message + fallback automático em erro 131047 síncrono e assíncrono (statuses[])",
+                        "Tabela notification_logs auditável no painel (Operação ao Vivo, Leads e Detalhe) e guia de templates UTILITY",
                     ],
-                    "files_or_routes": ["app/services/lead_service.py", "app/whatsapp/meta.py"],
-                    "gsd_prompt": "/gsd-python-workflow Leia .planning/STATE.md, .planning/ROADMAP.md e .planning/PROJECT.md. Vamos iniciar a Fase 14 (Discuss): envio real de notificações de lead/transbordo via MetaCloudGateway e suporte a Templates aprovados para erro 131047.",
+                    "files_or_routes": ["app/services/lead_service.py", "app/whatsapp/meta.py", "app/db/models.py"],
                 },
                 {
                     "number": 15,
@@ -1147,10 +1162,55 @@ def build_onboarding_playbook() -> dict:
         "5. Planilha de Pacientes (Leads): os contatos capturados ficam na aba 'Leads' com botão 'Exportar CSV (Excel)'."
     )
 
+    meta_templates_guide = [
+        {
+            "id": "tpl-handoff",
+            "name": settings.meta_handoff_template_name or "alerta_transbordo_clinica",
+            "category": "Utilidade (UTILITY)",
+            "language": settings.meta_template_language or "pt_BR",
+            "purpose": "Avisa a recepção sobre dor/urgência, reclamação ou pedido de atendente mesmo fora da janela de 24h (erro 131047).",
+            "variables": [
+                "{{1}} Nome da clínica",
+                "{{2}} Nome do paciente",
+                "{{3}} Telefone do paciente",
+                "{{4}} Motivo do transbordo",
+                "{{5}} Última mensagem enviada",
+            ],
+            "body_text": (
+                "🚨 Alerta de Transbordo — {{1}}\n"
+                "Paciente: {{2}} ({{3}})\n"
+                "Motivo: {{4}}\n"
+                'Última mensagem: "{{5}}"\n'
+                "O robô foi pausado. Assuma o atendimento pelo WhatsApp ou painel."
+            ),
+        },
+        {
+            "id": "tpl-lead",
+            "name": settings.meta_lead_template_name or "alerta_novo_lead_clinica",
+            "category": "Utilidade (UTILITY)",
+            "language": settings.meta_template_language or "pt_BR",
+            "purpose": "Avisa a recepção quando o bot conclui Nome + Telefone confirmado + Serviço desejado.",
+            "variables": [
+                "{{1}} Nome da clínica",
+                "{{2}} Nome do paciente",
+                "{{3}} Telefone confirmado",
+                "{{4}} Serviço de interesse",
+            ],
+            "body_text": (
+                "🔔 Novo Lead Qualificado — {{1}}\n"
+                "Paciente: {{2}}\n"
+                "Telefone: {{3}}\n"
+                "Interesse: {{4}}\n"
+                "Entre em contato para confirmar o agendamento!"
+            ),
+        },
+    ]
+
     return {
         "steps": steps,
         "golden_tests": golden_tests,
         "meta_checklist": meta_checklist,
+        "meta_templates_guide": meta_templates_guide,
         "briefing_template": briefing_template,
         "receptionist_guide": receptionist_guide,
     }

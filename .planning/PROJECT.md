@@ -61,8 +61,8 @@ Chatbots/
 │   │   └── schemas.py                    # Contratos Pydantic (BotResponse, LeadFields)
 │   ├── db/
 │   │   ├── database.py                   # Engine SQLite/PostgreSQL com SSL prod e migrações aditivas
-│   │   ├── models.py                     # Conversation, Message, Lead, Clinic, User, UserSession
-│   │   └── repository.py                 # Persistência com TenantScope, dual-write clinic_id, idempotência e LGPD
+│   │   ├── models.py                     # Conversation, Message, Lead, Clinic, User, UserSession, NotificationLog
+│   │   └── repository.py                 # Persistência com TenantScope, dual-write clinic_id, idempotência, logs e LGPD
 │   ├── llm/
 │   │   ├── base.py                       # LLMProvider, MockLLMProvider e LLMProviderError
 │   │   ├── factory.py                    # Seleção gemini / mock
@@ -70,13 +70,13 @@ Chatbots/
 │   ├── services/
 │   │   ├── export_service.py             # Exportação CSV (UTF-8 BOM + anti-formula injection)
 │   │   ├── guide_service.py              # Central de Conhecimento: whitelist docs, Markdown XSS-safe, regras e timeline 1–18
-│   │   └── lead_service.py               # Qualificação de leads, mascaramento LGPD e formatação de alertas
+│   │   └── lead_service.py               # Qualificação de leads, mascaramento LGPD, alertas ativos Meta e fallback 131047
 │   ├── whatsapp/
-│   │   ├── base.py                       # WhatsAppGateway e SendMessageResult
+│   │   ├── base.py                       # WhatsAppGateway (texto/template), sanitize_template_parameter e SendMessageResult
 │   │   ├── debouncer.py                  # MessageDebouncer assíncrono não-bloqueante por clínica + telefone
-│   │   ├── evolution.py                  # EvolutionGateway + MockWhatsAppGateway + clean_phone_number
+│   │   ├── evolution.py                  # EvolutionGateway + MockWhatsAppGateway (texto/template/131047) + clean_phone_number
 │   │   ├── factory.py                    # get_whatsapp_gateway() ("auto", "meta", "evolution", "mock")
-│   │   ├── meta.py                       # MetaCloudGateway (Graph API v21.0 + mídia validada + fallback 131030)
+│   │   ├── meta.py                       # MetaCloudGateway (Graph API v21.0, template, mídia validada e fallback 131030)
 │   │   ├── meta_parser.py                # parse_meta_webhook, extract_meta_statuses, verify_meta_signature (fail-closed)
 │   │   └── parser.py                     # ParsedWebhookMessage e parse_evolution_webhook
 │   └── templates/

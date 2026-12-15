@@ -50,9 +50,38 @@ def _ensure_schema_migrations(target_engine) -> None:
     tables = set(inspector.get_table_names())
     if "clinics" in tables:
         clinic_cols = {col["name"] for col in inspector.get_columns("clinics")}
-        if "additional_details" not in clinic_cols:
-            with target_engine.begin() as conn:
-                conn.execute(text("ALTER TABLE clinics ADD COLUMN additional_details TEXT NOT NULL DEFAULT ''"))
+        clinic_migrations = [
+            ("additional_details", "ALTER TABLE clinics ADD COLUMN additional_details TEXT NOT NULL DEFAULT ''"),
+            ("notify_on_handoff", "ALTER TABLE clinics ADD COLUMN notify_on_handoff BOOLEAN NOT NULL DEFAULT TRUE"),
+            (
+                "notify_on_qualified_lead",
+                "ALTER TABLE clinics ADD COLUMN notify_on_qualified_lead BOOLEAN NOT NULL DEFAULT TRUE",
+            ),
+            (
+                "allow_simulator_notifications",
+                "ALTER TABLE clinics ADD COLUMN allow_simulator_notifications BOOLEAN NOT NULL DEFAULT FALSE",
+            ),
+            (
+                "notification_use_template_always",
+                "ALTER TABLE clinics ADD COLUMN notification_use_template_always BOOLEAN NOT NULL DEFAULT FALSE",
+            ),
+            (
+                "handoff_template_name",
+                "ALTER TABLE clinics ADD COLUMN handoff_template_name VARCHAR(120) NOT NULL DEFAULT ''",
+            ),
+            ("lead_template_name", "ALTER TABLE clinics ADD COLUMN lead_template_name VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("template_language", "ALTER TABLE clinics ADD COLUMN template_language VARCHAR(20) NOT NULL DEFAULT 'pt_BR'"),
+        ]
+        for col_name, ddl in clinic_migrations:
+            if col_name not in clinic_cols:
+                with target_engine.begin() as conn:
+                    conn.execute(text(ddl))
+
+        if target_engine.dialect.name == "postgresql" and "notification_phone" in clinic_cols:
+            notif_col = next((c for c in inspector.get_columns("clinics") if c["name"] == "notification_phone"), None)
+            if notif_col is not None and getattr(notif_col.get("type"), "length", None) is not None:
+                with target_engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE clinics ALTER COLUMN notification_phone TYPE TEXT"))
 
     if "conversations" in tables:
         conv_cols = {col["name"] for col in inspector.get_columns("conversations")}

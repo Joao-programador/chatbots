@@ -79,6 +79,18 @@ class Settings(BaseSettings):
         description="Meta App Secret required for X-Hub-Signature-256 webhook validation",
     )
     meta_api_version: str = "v21.0"
+    meta_handoff_template_name: str = Field(
+        default="alerta_transbordo_clinica",
+        description="Default Meta Utility template name for human handoff reception alerts (131047 fallback)",
+    )
+    meta_lead_template_name: str = Field(
+        default="alerta_novo_lead_clinica",
+        description="Default Meta Utility template name for qualified lead reception alerts (131047 fallback)",
+    )
+    meta_template_language: str = Field(
+        default="pt_BR",
+        description="Default Meta Message Template language code",
+    )
 
     # Active Client (name of the YAML file in clients/ without extension)
     active_client: str = "clinica_exemplo"
