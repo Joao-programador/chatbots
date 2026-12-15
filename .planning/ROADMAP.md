@@ -65,13 +65,13 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
   - [x] Serviço `app/services/guide_service.py` com whitelist estrita de documentos, renderizador Markdown XSS-safe e extração ao vivo de regras
   - [x] 4ª aba **`Guia & Roadmap`** (`GET /dashboard/guide` e `GET /dashboard/guide/doc/{doc_key}`) com Visão & Regras, Linha do Tempo Fases 1–18, Leitor de Arquivos e Playbook copiável
 
+- [x] **Fase 13: Segurança, Login, CSRF & Controle de Acesso Multi-Tenant** *(Concluída em produção: Render, RLS Supabase e backfill aplicados)*
+  - [x] Login por sessão DB (`scrypt`, Admin Agência vs Operador Clínica com `TenantScope`) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`, `/admin/*`
+  - [x] Proteção CSRF pré-login e autenticada, validação *fail-closed* de `META_APP_SECRET` (`X-Hub-Signature-256`), hardening de webhooks/guardrails/áudio/WYSIWYG e `/admin/lgpd-cleanup`
+
 ---
 
 ## Próximas Fases até Vários Clientes (Sob `/gsd-python-workflow`)
-
-- [x] **Fase 13: Segurança, Login, CSRF & Controle de Acesso Multi-Tenant** *(Validado localmente; aguardando RLS manual no Supabase + env vars antes do push)*
-  - [x] Login por sessão DB (`scrypt`, Admin Agência vs Operador Clínica com `TenantScope`) e proteção de todas as rotas `/`, `/dashboard/*`, `/leads`, `/metrics`, `/admin/*`
-  - [x] Proteção CSRF nos formulários/HTMX, validação *fail-closed* de `META_APP_SECRET` (`X-Hub-Signature-256`), hardening de webhooks/guardrails/áudio/WYSIWYG e `/admin/lgpd-cleanup`
 
 - [ ] **Fase 14: Notificações Ativas & Templates Meta (`131047`)** *(Prioridade 2 — Alto ROI)*
   - [ ] Conectar `NotificationService` ao `MetaCloudGateway` para avisar `notification_phone` em transbordos e leads qualificados

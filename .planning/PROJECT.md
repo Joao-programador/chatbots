@@ -10,7 +10,7 @@
 * **Pilha Tecnológica Estrita (100% Python — Zero Node.js):**
   * **Proibido:** Node.js, `npm`, `npx`, `yarn`, `bun`, React, Next.js, Vue, Svelte, Angular ou qualquer etapa de build JS.
   * **Backend:** Python 3.11+, FastAPI, Uvicorn, Pydantic v2 (`pydantic-settings`), `httpx`, PyYAML.
-  * **Banco de Dados:** SQLAlchemy 2.0+ (`SQLite` local `clinic_bot.db`; PostgreSQL em produção no **Supabase** configurado via `DATABASE_URL` no Render, com `psycopg[binary]` / `psycopg2-binary`).
+  * **Banco de Dados:** SQLAlchemy 2.0+ (`SQLite` local `clinic_bot.db`; PostgreSQL em produção no **Supabase** com RLS habilitado e `?sslmode=require` automático em produção via `DATABASE_URL` no Render, usando `psycopg[binary]`).
   * **IA:** SDK oficial `google-genai` (`GeminiProvider` com modelo padrão `gemini-4-hydrogen`, cadeia ordenada de fallback em `GEMINI_FALLBACK_MODELS`, saída JSON `BotResponse` e transcrição multimodal de áudio).
   * **Frontend / UI:** Templates Jinja2 (`app/templates/index.html` e `app/templates/partials/*`) + **HTMX** + **Tailwind CSS** (CDN) + JavaScript vanilla.
   * **Qualidade:** `pytest` e `ruff`.
@@ -28,11 +28,12 @@
    * Bloqueia prescrição de medicamentos, diagnósticos, garantias de resultado e ataques de prompt injection.
 3. **Transbordo Humano & Intervenção (`app/bot/handoff.py` e `app/bot/orchestrator.py`):**
    * Aciona `status = "human"` em dor/urgência, reclamação, pedido explícito de atendente, negociação de desconto ou 2 turnos consecutivos não compreendidos.
-   * Intervenção da equipe (`from_me=True`) pausa o bot automaticamente; comando `#reativar` (e variações) ou o botão **Reativar Bot Agora** no painel devolvem o chat para `status = "bot"`.
-   * Opt-out imediato em palavras como `parar`, `sair`, `cancelar`, `não quero mais`.
-4. **Qualificação Progressiva de Leads & LGPD:**
-   * Coleta `name`, `phone` (`phone_confirmed`) e `desired_service` sem interrogar o paciente.
-   * Idempotência via `external_message_id`, rate limit por telefone (`InMemoryRateLimiter` 20 req/60s), mascaramento e purge LGPD em `app/db/repository.py`.
+   * Intervenção da equipe (`from_me=True`) pausa o bot automaticamente; comando `#reativar` (restrito a `from_me=True` e bloqueado em áudio) ou o botão **Reativar Bot Agora** no painel devolvem o chat para `status = "bot"`.
+   * Opt-out explícito (`parar`, `sair`, `cancelar atendimento`, `não quero mais`) avaliado após gatilhos de urgência clínica.
+4. **Qualificação Progressiva de Leads, Multi-Tenancy & LGPD:**
+   * Coleta `name`, `phone` (`phone_confirmed`) e `desired_service` sem expor o telefone bruto do paciente no `system_prompt` enviado ao LLM.
+   * Idempotência via `external_message_id` (inclusive pré-transcrição de áudio), rate limit *thread-safe* (`InMemoryRateLimiter` 20 req/60s), mascaramento em logs e purge LGPD em `POST /admin/lgpd-cleanup`.
+   * Autenticação por sessão DB (`hashlib.scrypt`), CSRF (`X-CSRF-Token`), RBAC (`agency_admin` vs `clinic_operator`) e isolamento `TenantScope` no repositório.
 
 ---
 
@@ -42,52 +43,59 @@
 Chatbots/
 ├── .planning/
 │   ├── PROJECT.md                        # Este guia mestre de contexto
-│   ├── ROADMAP.md                        # Histórico (Fases 1–12 concluídas, 13–18 futuras)
+│   ├── ROADMAP.md                        # Histórico (Fases 1–13 concluídas, 14–18 futuras)
 │   └── STATE.md                          # Estado vivo atual e backlog priorizado
 ├── GEMINI.md                             # Auto-orientação para novas conversas no workspace
 ├── app/
-│   ├── main.py                           # Servidor FastAPI, rotas HTMX (4 abas), CRUD clínicas, webhooks e guia
+│   ├── auth.py                           # Autenticação scrypt, sessões DB, cookies HttpOnly, CSRF e RBAC
+│   ├── main.py                           # Servidor FastAPI, rotas HTMX protegidas, CRUD clínicas, webhooks assinados e guia
 │   ├── config.py                         # Settings (pydantic-settings) lendo .env e env vars
 │   ├── bot/
 │   │   ├── clinic_config.py              # Validador Pydantic de clínicas e loader YAML/DB
-│   │   ├── guardrails.py                 # Travas determinísticas de entrada e preço
+│   │   ├── guardrails.py                 # Travas determinísticas (NFKC/zero-width, preços, bloqueio médico)
 │   │   ├── handoff.py                    # Gatilhos de transbordo e comando #reativar
-│   │   ├── orchestrator.py               # Pipeline principal (idempotência, rate limit, DB, LLM, leads)
+│   │   ├── orchestrator.py               # Pipeline principal (idempotência, rate limit, DB, LLM, áudio, leads)
 │   │   ├── parser.py                     # Parse JSON e SAFE_FALLBACK_REPLY
-│   │   ├── prompt_builder.py             # Prompt dinâmico com catálogo em tempo real e additional_details
-│   │   ├── rate_limiter.py               # Janela deslizante em memória
+│   │   ├── prompt_builder.py             # Prompt dinâmico com catálogo em tempo real, additional_details e LGPD
+│   │   ├── rate_limiter.py               # Janela deslizante em memória (thread-safe e com eviction)
 │   │   └── schemas.py                    # Contratos Pydantic (BotResponse, LeadFields)
 │   ├── db/
-│   │   ├── database.py                   # Engine SQLite/PostgreSQL com normalização e migração leve
-│   │   ├── models.py                     # ConversationModel, MessageModel, LeadModel, ClinicModel
-│   │   └── repository.py                 # Persistência, multi-clínica, idempotência, LGPD e métricas
+│   │   ├── database.py                   # Engine SQLite/PostgreSQL com SSL prod e migrações aditivas
+│   │   ├── models.py                     # Conversation, Message, Lead, Clinic, User, UserSession
+│   │   └── repository.py                 # Persistência com TenantScope, dual-write clinic_id, idempotência e LGPD
 │   ├── llm/
 │   │   ├── base.py                       # LLMProvider, MockLLMProvider e LLMProviderError
 │   │   ├── factory.py                    # Seleção gemini / mock
-│   │   └── gemini_provider.py            # Cliente google-genai (cadeia de fallback + áudio)
+│   │   └── gemini_provider.py            # Cliente google-genai (turnos estruturados, fallback e allowlist de áudio)
 │   ├── services/
-│   │   ├── export_service.py             # Exportação CSV (UTF-8 BOM)
+│   │   ├── export_service.py             # Exportação CSV (UTF-8 BOM + anti-formula injection)
 │   │   ├── guide_service.py              # Central de Conhecimento: whitelist docs, Markdown XSS-safe, regras e timeline 1–18
 │   │   └── lead_service.py               # Qualificação de leads, mascaramento LGPD e formatação de alertas
 │   ├── whatsapp/
 │   │   ├── base.py                       # WhatsAppGateway e SendMessageResult
-│   │   ├── debouncer.py                  # MessageDebouncer assíncrono (2s padrão, isolado por clínica + telefone)
+│   │   ├── debouncer.py                  # MessageDebouncer assíncrono não-bloqueante por clínica + telefone
 │   │   ├── evolution.py                  # EvolutionGateway + MockWhatsAppGateway + clean_phone_number
 │   │   ├── factory.py                    # get_whatsapp_gateway() ("auto", "meta", "evolution", "mock")
-│   │   ├── meta.py                       # MetaCloudGateway (Graph API v21.0 + mídia + fallback 131030)
-│   │   ├── meta_parser.py                # parse_meta_webhook, extract_meta_statuses, verify_meta_signature
+│   │   ├── meta.py                       # MetaCloudGateway (Graph API v21.0 + mídia validada + fallback 131030)
+│   │   ├── meta_parser.py                # parse_meta_webhook, extract_meta_statuses, verify_meta_signature (fail-closed)
 │   │   └── parser.py                     # ParsedWebhookMessage e parse_evolution_webhook
 │   └── templates/
-│       ├── index.html                    # Painel 4 Abas (Operação ao Vivo, Leads, Clínica & Sandbox, Guia & Roadmap)
-│       └── partials/                     # overview, conversations_list, conversation_detail, leads_table, clinics_manager, clinic_form, guide_hub, guide_doc_viewer...
+│       ├── index.html                    # Painel 4 Abas com role-aware UI, CSRF HTMX e SRI
+│       ├── login.html                    # Tela de autenticação com CSRF pré-login
+│       └── partials/                     # overview, conversations_list, conversation_detail, leads_table, clinics_manager, users_manager, clinic_form, guide_hub...
 ├── clients/
 │   └── clinica_exemplo.yaml              # Seed inicial da Clínica Sorriso & Estética
 ├── docs/
 │   └── ONBOARDING_CHECKLIST.md           # Manual SOP de implantação para novas clínicas
-├── tests/                                # Suíte pytest completa (unitários, integração, eval, dashboard e guia)
+├── scripts/
+│   ├── backfill_clinic_ids.py            # Backfill seguro (--dry-run / --apply) de clinic_id em registros legados
+│   ├── create_user.py                    # CLI para criar usuários ou gerar hash scrypt (ADMIN_PASSWORD_HASH)
+│   └── export_leads.py                   # Exportação CLI de leads para exports/
+├── tests/                                # Suíte pytest completa (unitários, integração, segurança adversarial, auth/tenancy e eval)
 ├── .env.example                          # Modelo de variáveis (sem segredos)
 ├── render.yaml                           # Blueprint Render (em produção, DATABASE_URL sobrescrito para Supabase)
-└── requirements.txt                      # Dependências Python
+├── requirements.txt                      # Dependências Python de produção pinadas
+└── requirements-dev.txt                  # Dependências de desenvolvimento (pytest, ruff)
 ```
 
 ---
@@ -96,20 +104,23 @@ Chatbots/
 
 | Método | Rota | Finalidade |
 | :--- | :--- | :--- |
-| `GET` | `/` | Dashboard admin HTMX/Tailwind (4 abas: Operação ao Vivo, Leads, Clínica & Sandbox, Guia & Roadmap) |
-| `GET` | `/health` | Status da aplicação, modelo Gemini, cadeia de fallback e `whatsapp_provider` ativo |
-| `GET` | `/dashboard/overview` | Parcial HTMX com infraestrutura ao vivo e KPIs filtráveis |
-| `GET` | `/dashboard/conversations*` | Fila de atendimentos, detalhes, reativação com 1 clique e Zerar Memória da IA |
-| `GET / POST` | `/dashboard/clinics*` | CRUD completo de clínicas no banco, ativação/pausa e definição de padrão |
-| `GET` | `/dashboard/guide` | Central de Conhecimento, regras vivas, linha do tempo 1–18 e playbook |
-| `GET` | `/dashboard/guide/doc/{doc_key}` | Leitor Markdown seguro restrito aos documentos permitidos |
-| `POST` | `/chat`, `/chat/reset` | Simulador Sandbox isolado (suporta `from_me=true` e seletor de clínica) |
-| `GET` | `/leads`, `/leads/export.csv` | Tabela HTMX de leads e download em CSV (`utf-8-sig`) para Excel |
-| `GET` | `/metrics`, `/api/metrics` | Métricas consolidadas da agência em JSON |
-| `GET / POST` | `/webhook/meta` | Verificação `hub.challenge` e recebimento oficial de mensagens, áudios e status da Meta |
-| `GET` | `/admin/meta-debug` | Diagnóstico em memória dos últimos 25 eventos Meta (protegido por `secret`) |
-| `POST` | `/webhook/evolution` | Webhook legado/alternativo da Evolution API v2 |
-| `GET` | `/admin/init-evolution-schema` | Criação auxiliar de schema `evolution` no PostgreSQL |
+| `GET / POST` | `/login`, `/logout` | Autenticação em cookie `HttpOnly` (`scrypt` + sessões DB + CSRF pré-login e logout) |
+| `GET` | `/` | Dashboard operacional HTMX/Tailwind autenticado (4 abas p/ admin; 3 abas escopadas p/ operador) |
+| `GET` | `/health` | Healthcheck (`{"status": "ok"}` mínimo em produção; metadados em desenvolvimento) |
+| `GET` | `/dashboard/overview` | Parcial HTMX com infraestrutura ao vivo e KPIs filtráveis por `TenantScope` |
+| `GET / POST` | `/dashboard/conversations*` | Fila, detalhes, reativação e Zerar Memória da IA (com `TenantScope` e CSRF) |
+| `GET / POST` | `/dashboard/clinics*` | CRUD completo de clínicas no banco (`agency_admin` + CSRF) |
+| `GET / POST` | `/admin/users*` | Criação e ativação/bloqueio de operadores de clínica e administradores (`agency_admin` + CSRF) |
+| `GET` | `/dashboard/guide` | Central de Conhecimento, regras vivas, linha do tempo 1–18 e playbook (`agency_admin`) |
+| `GET` | `/dashboard/guide/doc/{doc_key}` | Leitor Markdown seguro restrito aos documentos permitidos (`agency_admin`) |
+| `POST` | `/chat`, `/chat/reset` | Simulador Sandbox isolado (`web_<slug>:u<id>:<suffix>`, autenticado + CSRF) |
+| `GET` | `/leads`, `/leads/export.csv` | Tabela HTMX de leads e CSV (`utf-8-sig` anti-formula injection) escopados por clínica |
+| `GET` | `/metrics`, `/api/metrics` | Métricas consolidadas escopadas por papel em JSON |
+| `GET / POST` | `/webhook/meta` | Verificação `hub.challenge` e recebimento oficial da Meta (`X-Hub-Signature-256` obrigatório) |
+| `GET` | `/admin/meta-debug` | Diagnóstico mascarado em memória dos últimos 25 eventos Meta (`X-Admin-Token` ou `agency_admin`) |
+| `POST` | `/admin/lgpd-cleanup` | Purge LGPD de conversas/leads antigos (`X-Admin-Token` ou `agency_admin` + CSRF) |
+| `POST` | `/webhook/evolution` | Webhook alternativo da Evolution API v2 (`X-Webhook-Secret`, desabilitado em modo Meta) |
+| `POST` | `/admin/init-evolution-schema` | Criação auxiliar de schema `evolution` no PostgreSQL (`agency_admin` + CSRF) |
 
 ---
 
