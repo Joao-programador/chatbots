@@ -1,5 +1,6 @@
 """Main FastAPI application entrypoint."""
 
+import asyncio
 import hmac
 import json
 import logging
@@ -7,8 +8,9 @@ import math
 import re
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -41,20 +43,26 @@ from app.auth import (
     verify_user_credentials,
 )
 from app.bot.clinic_config import (
+    WEEKDAY_KEYS,
     ClinicConfig,
     ClinicInfo,
     ServiceItem,
     clinic_record_to_config,
+    default_schedule_grid,
     list_available_clinics,
     load_clinic_by_slug,
+    normalize_schedule_grid,
+    serialize_schedule_grid,
     slugify_clinic_name,
     validate_notification_phones,
 )
 from app.bot.handoff import is_reactivation_command
 from app.bot.orchestrator import ConversationOrchestrator
+from app.calendar.base import CalendarProviderError
+from app.calendar.factory import get_service_account_email
 from app.config import settings
 from app.db.database import SessionLocal, engine, init_db
-from app.db.models import ClinicModel, ConversationModel, UserModel
+from app.db.models import ClinicModel, ConversationModel, UserModel, ensure_utc
 from app.db.repository import ChatbotRepository
 from app.services.export_service import export_leads_to_csv
 from app.services.guide_service import (
@@ -71,6 +79,8 @@ from app.services.lead_service import (
     PendingNotification,
     mask_phone,
 )
+from app.services.reminder_service import ReminderService
+from app.services.scheduling_service import SchedulingService, format_appointment_datetime_pt
 from app.whatsapp.base import WhatsAppGateway
 from app.whatsapp.debouncer import MessageDebouncer
 from app.whatsapp.factory import get_whatsapp_gateway
@@ -108,9 +118,28 @@ def _record_meta_event(kind: str, **details) -> None:
     )
 
 
+async def _reminder_scheduler_loop() -> None:
+    """Periodic fail-safe background sweep syncing calendar events and dispatching 24h/2h reminders."""
+    interval = max(15, int(settings.reminder_poll_interval_seconds or 300))
+    while True:
+        await asyncio.sleep(interval)
+        db = SessionLocal()
+        try:
+            await ReminderService().run_due_reminders(
+                db=db,
+                gateway_resolver=_resolve_gateway_for_phone_number_id,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            logger.warning("Erro na varredura periódica de lembretes: %s", err)
+        finally:
+            db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifecycle events: initialize database tables and seed YAML clinics on startup."""
+    """Lifecycle events: initialize database tables, seed YAML clinics, and start reminder scheduler."""
     init_db()
     db = SessionLocal()
     try:
@@ -121,7 +150,17 @@ async def lifespan(app: FastAPI):
         ensure_bootstrap_admin(db)
     finally:
         db.close()
-    yield
+
+    scheduler_task: asyncio.Task | None = None
+    if settings.reminder_scheduler_enabled and settings.environment != "test":
+        scheduler_task = asyncio.create_task(_reminder_scheduler_loop())
+
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            await asyncio.gather(scheduler_task, return_exceptions=True)
 
 
 # Create FastAPI instance
@@ -200,16 +239,18 @@ def _clinic_model_to_form_data(record: ClinicModel) -> dict:
     services_rows = []
     for svc in record.services or []:
         price = svc.get("price")
+        duration = svc.get("duration_minutes")
         services_rows.append(
             {
                 "name": svc.get("name", ""),
                 "description": svc.get("description", ""),
                 "price_mode": "eval" if price is None else "fixed",
                 "price_str": "" if price is None else f"{float(price):.2f}",
+                "duration_str": "" if duration is None else str(int(duration)),
             }
         )
     if not services_rows:
-        services_rows.append({"name": "", "description": "", "price_mode": "eval", "price_str": ""})
+        services_rows.append({"name": "", "description": "", "price_mode": "eval", "price_str": "", "duration_str": ""})
 
     return {
         "slug": record.slug,
@@ -226,11 +267,32 @@ def _clinic_model_to_form_data(record: ClinicModel) -> dict:
         "meta_phone_number_id": record.meta_phone_number_id or "",
         "notify_on_handoff": bool(getattr(record, "notify_on_handoff", True)),
         "notify_on_qualified_lead": bool(getattr(record, "notify_on_qualified_lead", True)),
+        "notify_on_booking_request": bool(getattr(record, "notify_on_booking_request", True)),
         "allow_simulator_notifications": bool(getattr(record, "allow_simulator_notifications", False)),
         "notification_use_template_always": bool(getattr(record, "notification_use_template_always", False)),
         "handoff_template_name": getattr(record, "handoff_template_name", None) or "",
         "lead_template_name": getattr(record, "lead_template_name", None) or "",
+        "booking_confirmation_template_name": getattr(record, "booking_confirmation_template_name", None) or "",
+        "reminder_template_name": getattr(record, "reminder_template_name", None) or "",
         "template_language": getattr(record, "template_language", None) or "pt_BR",
+        "timezone": getattr(record, "timezone", None) or "America/Sao_Paulo",
+        "calendar_provider": getattr(record, "calendar_provider", None) or "internal",
+        "google_calendar_id": getattr(record, "google_calendar_id", None) or "",
+        "default_slot_duration_minutes": int(getattr(record, "default_slot_duration_minutes", 60) or 60),
+        "min_booking_notice_minutes": int(
+            getattr(record, "min_booking_notice_minutes", 120)
+            if getattr(record, "min_booking_notice_minutes", None) is not None
+            else 120
+        ),
+        "booking_horizon_days": int(getattr(record, "booking_horizon_days", 14) or 14),
+        "schedule_grid": normalize_schedule_grid(getattr(record, "schedule_grid", None)),
+        "reminders_enabled": bool(getattr(record, "reminders_enabled", True)),
+        "reminder_scope": getattr(record, "reminder_scope", None) or "all_calendar_events",
+        "reminder_24h_enabled": bool(getattr(record, "reminder_24h_enabled", True)),
+        "reminder_24h_hours_before": int(getattr(record, "reminder_24h_hours_before", 24) or 24),
+        "reminder_2h_enabled": bool(getattr(record, "reminder_2h_enabled", True)),
+        "reminder_2h_hours_before": int(getattr(record, "reminder_2h_hours_before", 2) or 2),
+        "reminder_use_template_always": bool(getattr(record, "reminder_use_template_always", True)),
         "is_active": bool(record.is_active),
         "is_default": bool(record.is_default),
         "services": services_rows,
@@ -258,15 +320,32 @@ def _empty_clinic_form_data() -> dict:
         "meta_phone_number_id": "",
         "notify_on_handoff": True,
         "notify_on_qualified_lead": True,
+        "notify_on_booking_request": True,
         "allow_simulator_notifications": False,
         "notification_use_template_always": False,
         "handoff_template_name": "",
         "lead_template_name": "",
+        "booking_confirmation_template_name": "",
+        "reminder_template_name": "",
         "template_language": settings.meta_template_language or "pt_BR",
+        "timezone": "America/Sao_Paulo",
+        "calendar_provider": "internal",
+        "google_calendar_id": "",
+        "default_slot_duration_minutes": 60,
+        "min_booking_notice_minutes": 120,
+        "booking_horizon_days": 14,
+        "schedule_grid": default_schedule_grid(),
+        "reminders_enabled": True,
+        "reminder_scope": "all_calendar_events",
+        "reminder_24h_enabled": True,
+        "reminder_24h_hours_before": 24,
+        "reminder_2h_enabled": True,
+        "reminder_2h_hours_before": 2,
+        "reminder_use_template_always": True,
         "is_active": True,
         "is_default": False,
         "services": [
-            {"name": "", "description": "", "price_mode": "eval", "price_str": ""},
+            {"name": "", "description": "", "price_mode": "eval", "price_str": "", "duration_str": ""},
         ],
     }
 
@@ -280,6 +359,69 @@ def _parse_lines_or_commas(raw: str) -> list[str]:
             if cleaned:
                 items.append(cleaned)
     return items
+
+
+def _extract_scheduling_form_payload(raw_form) -> dict:
+    """Extract scheduling grid, calendar provider, and reminder options from submitted FormData."""
+    submitted = str(raw_form.get("scheduling_form_submitted", "")) == "1"
+    defaults = default_schedule_grid()
+
+    def _form_bool(key: str, default_val: bool) -> bool:
+        if key in raw_form:
+            return str(raw_form.get(key)).lower() in {"true", "1", "yes", "on"}
+        return False if submitted else default_val
+
+    def _form_int(key: str, default_val: int) -> int:
+        raw = str(raw_form.get(key, "")).strip()
+        if not raw:
+            return default_val
+        try:
+            return int(raw)
+        except ValueError as err:
+            raise ValueError(f"Valor numérico inválido em '{key}': '{raw}'.") from err
+
+    has_grid_keys = any(f"schedule_start_{d}" in raw_form or f"schedule_enabled_{d}" in raw_form for d in WEEKDAY_KEYS)
+    if submitted or has_grid_keys:
+        raw_grid = {}
+        for day_key in WEEKDAY_KEYS:
+            d_def = defaults[day_key]
+            enabled = (
+                str(raw_form.get(f"schedule_enabled_{day_key}", "")).lower() in {"true", "1", "yes", "on"}
+                if f"schedule_enabled_{day_key}" in raw_form
+                else (False if submitted else d_def["enabled"])
+            )
+            raw_grid[day_key] = {
+                "enabled": enabled,
+                "start": str(raw_form.get(f"schedule_start_{day_key}", d_def["start"])).strip() or d_def["start"],
+                "end": str(raw_form.get(f"schedule_end_{day_key}", d_def["end"])).strip() or d_def["end"],
+                "break_start": str(raw_form.get(f"schedule_break_start_{day_key}", "")).strip() or None
+                if f"schedule_break_start_{day_key}" in raw_form
+                else d_def["break_start"],
+                "break_end": str(raw_form.get(f"schedule_break_end_{day_key}", "")).strip() or None
+                if f"schedule_break_end_{day_key}" in raw_form
+                else d_def["break_end"],
+            }
+    else:
+        raw_grid = defaults
+
+    return {
+        "timezone": str(raw_form.get("timezone", "America/Sao_Paulo")).strip() or "America/Sao_Paulo",
+        "calendar_provider": str(raw_form.get("calendar_provider", "internal")).strip() or "internal",
+        "google_calendar_id": str(raw_form.get("google_calendar_id", "")).strip(),
+        "default_slot_duration_minutes": _form_int("default_slot_duration_minutes", 60),
+        "min_booking_notice_minutes": _form_int("min_booking_notice_minutes", 120),
+        "booking_horizon_days": _form_int("booking_horizon_days", 14),
+        "raw_schedule_grid": raw_grid,
+        "reminders_enabled": _form_bool("reminders_enabled", True),
+        "reminder_scope": str(raw_form.get("reminder_scope", "all_calendar_events")).strip() or "all_calendar_events",
+        "reminder_24h_enabled": _form_bool("reminder_24h_enabled", True),
+        "reminder_24h_hours_before": _form_int("reminder_24h_hours_before", 24),
+        "reminder_2h_enabled": _form_bool("reminder_2h_enabled", True),
+        "reminder_2h_hours_before": _form_int("reminder_2h_hours_before", 2),
+        "reminder_use_template_always": _form_bool("reminder_use_template_always", True),
+        "booking_confirmation_template_name": str(raw_form.get("booking_confirmation_template_name", "")).strip(),
+        "reminder_template_name": str(raw_form.get("reminder_template_name", "")).strip(),
+    }
 
 
 def _parse_clinic_form(
@@ -298,6 +440,7 @@ def _parse_clinic_form(
     meta_phone_number_id: str,
     notify_on_handoff: bool = True,
     notify_on_qualified_lead: bool = True,
+    notify_on_booking_request: bool = True,
     allow_simulator_notifications: bool = False,
     notification_use_template_always: bool = False,
     handoff_template_name: str = "",
@@ -310,6 +453,8 @@ def _parse_clinic_form(
     service_description: list[str],
     service_price_mode: list[str],
     service_price: list[str],
+    service_duration_minutes: list[str] | None = None,
+    scheduling_payload: dict | None = None,
     force_slug: str | None = None,
 ) -> tuple[str, ClinicConfig, str | None, bool, bool, dict]:
     """Validate and convert clinic form fields into ClinicConfig + metadata."""
@@ -321,8 +466,16 @@ def _parse_clinic_form(
         # Preserve default-on notification toggles when programmatic callers omit browser checkboxes
         notify_on_handoff = True if notify_on_handoff is None else notify_on_handoff
         notify_on_qualified_lead = True if notify_on_qualified_lead is None else notify_on_qualified_lead
+        notify_on_booking_request = True if notify_on_booking_request is None else notify_on_booking_request
 
-    row_count = max(len(service_name), len(service_description), len(service_price_mode), len(service_price))
+    durations_in = service_duration_minutes or []
+    row_count = max(
+        len(service_name),
+        len(service_description),
+        len(service_price_mode),
+        len(service_price),
+        len(durations_in),
+    )
     services_form_rows: list[dict] = []
     parsed_services: list[ServiceItem] = []
 
@@ -331,6 +484,7 @@ def _parse_clinic_form(
         s_desc = service_description[idx].strip() if idx < len(service_description) else ""
         s_mode = service_price_mode[idx].strip() if idx < len(service_price_mode) else "eval"
         s_price = service_price[idx].strip() if idx < len(service_price) else ""
+        s_dur_raw = durations_in[idx].strip() if idx < len(durations_in) else ""
 
         if not s_name and not s_desc and not s_price:
             continue
@@ -341,6 +495,7 @@ def _parse_clinic_form(
                 "description": s_desc,
                 "price_mode": "eval" if s_mode == "eval" else "fixed",
                 "price_str": "" if s_mode == "eval" else s_price,
+                "duration_str": s_dur_raw,
             }
         )
 
@@ -359,11 +514,23 @@ def _parse_clinic_form(
             if not math.isfinite(parsed_price) or parsed_price <= 0:
                 raise ValueError(f"O valor do serviço '{s_name}' deve ser maior que zero e finito.")
 
-        parsed_services.append(ServiceItem(name=s_name, description=s_desc, price=parsed_price))
+        parsed_dur: int | None = None
+        if s_dur_raw:
+            try:
+                parsed_dur = int(s_dur_raw)
+            except ValueError as err:
+                raise ValueError(f"Duração inválida para '{s_name}': '{s_dur_raw}'.") from err
+            if parsed_dur < 10 or parsed_dur > 480:
+                raise ValueError(f"A duração do serviço '{s_name}' deve ficar entre 10 e 480 minutos.")
+
+        parsed_services.append(
+            ServiceItem(name=s_name, description=s_desc, price=parsed_price, duration_minutes=parsed_dur)
+        )
 
     if not services_form_rows:
-        services_form_rows = [{"name": "", "description": "", "price_mode": "eval", "price_str": ""}]
+        services_form_rows = [{"name": "", "description": "", "price_mode": "eval", "price_str": "", "duration_str": ""}]
 
+    sched = scheduling_payload or _extract_scheduling_form_payload({})
     form_snapshot = {
         "slug": resolved_slug,
         "name": name.strip(),
@@ -379,11 +546,28 @@ def _parse_clinic_form(
         "meta_phone_number_id": meta_phone_number_id.strip(),
         "notify_on_handoff": bool(notify_on_handoff),
         "notify_on_qualified_lead": bool(notify_on_qualified_lead),
+        "notify_on_booking_request": bool(notify_on_booking_request),
         "allow_simulator_notifications": bool(allow_simulator_notifications),
         "notification_use_template_always": bool(notification_use_template_always),
         "handoff_template_name": handoff_template_name.strip(),
         "lead_template_name": lead_template_name.strip(),
+        "booking_confirmation_template_name": sched["booking_confirmation_template_name"],
+        "reminder_template_name": sched["reminder_template_name"],
         "template_language": template_language.strip() or "pt_BR",
+        "timezone": sched["timezone"],
+        "calendar_provider": sched["calendar_provider"],
+        "google_calendar_id": sched["google_calendar_id"],
+        "default_slot_duration_minutes": sched["default_slot_duration_minutes"],
+        "min_booking_notice_minutes": sched["min_booking_notice_minutes"],
+        "booking_horizon_days": sched["booking_horizon_days"],
+        "schedule_grid": sched["raw_schedule_grid"],
+        "reminders_enabled": sched["reminders_enabled"],
+        "reminder_scope": sched["reminder_scope"],
+        "reminder_24h_enabled": sched["reminder_24h_enabled"],
+        "reminder_24h_hours_before": sched["reminder_24h_hours_before"],
+        "reminder_2h_enabled": sched["reminder_2h_enabled"],
+        "reminder_2h_hours_before": sched["reminder_2h_hours_before"],
+        "reminder_use_template_always": sched["reminder_use_template_always"],
         "is_active": is_active,
         "is_default": bool(is_default_raw),
         "services": services_form_rows,
@@ -412,6 +596,8 @@ def _parse_clinic_form(
     prohibited = [line.strip() for line in (prohibited_topics_text or "").splitlines() if line.strip()]
 
     try:
+        normalized_grid = serialize_schedule_grid(sched["raw_schedule_grid"])
+        form_snapshot["schedule_grid"] = normalized_grid
         config = ClinicConfig(
             clinic=ClinicInfo(
                 name=form_snapshot["name"],
@@ -425,11 +611,28 @@ def _parse_clinic_form(
                 payment_methods=payments,
                 notify_on_handoff=bool(notify_on_handoff),
                 notify_on_qualified_lead=bool(notify_on_qualified_lead),
+                notify_on_booking_request=bool(notify_on_booking_request),
                 allow_simulator_notifications=bool(allow_simulator_notifications),
                 notification_use_template_always=bool(notification_use_template_always),
                 handoff_template_name=form_snapshot["handoff_template_name"],
                 lead_template_name=form_snapshot["lead_template_name"],
+                booking_confirmation_template_name=form_snapshot["booking_confirmation_template_name"],
+                reminder_template_name=form_snapshot["reminder_template_name"],
                 template_language=form_snapshot["template_language"],
+                timezone=form_snapshot["timezone"],
+                calendar_provider=form_snapshot["calendar_provider"],
+                google_calendar_id=form_snapshot["google_calendar_id"],
+                default_slot_duration_minutes=form_snapshot["default_slot_duration_minutes"],
+                min_booking_notice_minutes=form_snapshot["min_booking_notice_minutes"],
+                booking_horizon_days=form_snapshot["booking_horizon_days"],
+                schedule_grid=normalized_grid,
+                reminders_enabled=form_snapshot["reminders_enabled"],
+                reminder_scope=form_snapshot["reminder_scope"],
+                reminder_24h_enabled=form_snapshot["reminder_24h_enabled"],
+                reminder_24h_hours_before=form_snapshot["reminder_24h_hours_before"],
+                reminder_2h_enabled=form_snapshot["reminder_2h_enabled"],
+                reminder_2h_hours_before=form_snapshot["reminder_2h_hours_before"],
+                reminder_use_template_always=form_snapshot["reminder_use_template_always"],
             ),
             services=parsed_services,
             prohibited_topics=prohibited,
@@ -798,6 +1001,7 @@ def home(
     initial_detail = repo.get_conversation_detail(conversations[0]["id"]) if conversations else None
     leads = repo.list_leads(clinic_name=scoped_clinic_name, exclude_sandbox=True)
     lead_notif_map = repo.get_latest_lead_notification_status_map([lead.id for lead in leads])
+    pending_appointments_count = repo.count_pending_appointments(clinic_name=scoped_clinic_name, include_sandbox=False)
     runtime = _build_runtime_health(is_agency_admin=auth.is_agency_admin)
 
     return templates.TemplateResponse(
@@ -816,6 +1020,7 @@ def home(
             "clinic_slug": selected_slug,
             "selected_slug": selected_slug,
             "form_data": form_data,
+            "service_account_email": get_service_account_email(),
             "is_new": default_clinic is None,
             "status_message": None,
             "error_message": None,
@@ -828,6 +1033,7 @@ def home(
             "detail": initial_detail,
             "leads": leads,
             "lead_notif_map": lead_notif_map,
+            "pending_appointments_count": pending_appointments_count,
             "include_sandbox": False,
             "status_filter": "all",
             "handoff_labels": HANDOFF_REASON_LABELS,
@@ -1069,6 +1275,7 @@ def _build_fallback_form_snapshot(
     meta_phone_number_id: str,
     notify_on_handoff: bool = True,
     notify_on_qualified_lead: bool = True,
+    notify_on_booking_request: bool = True,
     allow_simulator_notifications: bool = False,
     notification_use_template_always: bool = False,
     handoff_template_name: str = "",
@@ -1080,9 +1287,13 @@ def _build_fallback_form_snapshot(
     service_description: list[str],
     service_price_mode: list[str],
     service_price: list[str],
+    service_duration_minutes: list[str] | None = None,
+    scheduling_payload: dict | None = None,
 ) -> dict:
     """Preserve user-entered clinic form fields when returning a 422 validation error."""
+    durations_in = service_duration_minutes or []
     row_count = max(1, len(service_name), len(service_description))
+    sched = scheduling_payload or _extract_scheduling_form_payload({})
     return {
         "slug": slug.strip(),
         "name": name.strip(),
@@ -1098,11 +1309,28 @@ def _build_fallback_form_snapshot(
         "meta_phone_number_id": meta_phone_number_id.strip(),
         "notify_on_handoff": bool(notify_on_handoff),
         "notify_on_qualified_lead": bool(notify_on_qualified_lead),
+        "notify_on_booking_request": bool(notify_on_booking_request),
         "allow_simulator_notifications": bool(allow_simulator_notifications),
         "notification_use_template_always": bool(notification_use_template_always),
         "handoff_template_name": handoff_template_name.strip(),
         "lead_template_name": lead_template_name.strip(),
+        "booking_confirmation_template_name": sched["booking_confirmation_template_name"],
+        "reminder_template_name": sched["reminder_template_name"],
         "template_language": template_language.strip() or "pt_BR",
+        "timezone": sched["timezone"],
+        "calendar_provider": sched["calendar_provider"],
+        "google_calendar_id": sched["google_calendar_id"],
+        "default_slot_duration_minutes": sched["default_slot_duration_minutes"],
+        "min_booking_notice_minutes": sched["min_booking_notice_minutes"],
+        "booking_horizon_days": sched["booking_horizon_days"],
+        "schedule_grid": sched["raw_schedule_grid"],
+        "reminders_enabled": sched["reminders_enabled"],
+        "reminder_scope": sched["reminder_scope"],
+        "reminder_24h_enabled": sched["reminder_24h_enabled"],
+        "reminder_24h_hours_before": sched["reminder_24h_hours_before"],
+        "reminder_2h_enabled": sched["reminder_2h_enabled"],
+        "reminder_2h_hours_before": sched["reminder_2h_hours_before"],
+        "reminder_use_template_always": sched["reminder_use_template_always"],
         "is_active": str(is_active).lower() in {"true", "1", "yes", "on"},
         "is_default": bool(is_default),
         "services": [
@@ -1111,6 +1339,7 @@ def _build_fallback_form_snapshot(
                 "description": service_description[i] if i < len(service_description) else "",
                 "price_mode": service_price_mode[i] if i < len(service_price_mode) else "eval",
                 "price_str": service_price[i] if i < len(service_price) else "",
+                "duration_str": durations_in[i] if i < len(durations_in) else "",
             }
             for i in range(row_count)
         ],
@@ -1147,6 +1376,7 @@ def _render_clinics_manager(
             "clinics": clinics,
             "selected_slug": selected_slug,
             "form_data": form_data,
+            "service_account_email": get_service_account_email(),
             "is_new": is_new,
             "status_message": status_message,
             "error_message": error_message,
@@ -1182,6 +1412,7 @@ def dashboard_clinics_new_form(
         name="partials/clinic_form.html",
         context={
             "form_data": _empty_clinic_form_data(),
+            "service_account_email": get_service_account_email(),
             "is_new": True,
             "form_error": None,
         },
@@ -1209,6 +1440,7 @@ def dashboard_clinics_edit_form(
         name="partials/clinic_form.html",
         context={
             "form_data": _clinic_model_to_form_data(record),
+            "service_account_email": get_service_account_email(),
             "is_new": False,
             "form_error": None,
         },
@@ -1216,7 +1448,7 @@ def dashboard_clinics_edit_form(
 
 
 @app.post("/dashboard/clinics", response_class=HTMLResponse)
-def dashboard_create_clinic(
+async def dashboard_create_clinic(
     request: Request,
     name: str = Form(""),
     slug: str = Form(""),
@@ -1233,6 +1465,7 @@ def dashboard_create_clinic(
     notification_form_submitted: str = Form(""),
     notify_on_handoff: bool | None = Form(default=None),
     notify_on_qualified_lead: bool | None = Form(default=None),
+    notify_on_booking_request: bool | None = Form(default=None),
     allow_simulator_notifications: bool = Form(default=False),
     notification_use_template_always: bool = Form(default=False),
     handoff_template_name: str = Form(""),
@@ -1244,6 +1477,7 @@ def dashboard_create_clinic(
     service_description: list[str] = Form(default=[]),
     service_price_mode: list[str] = Form(default=[]),
     service_price: list[str] = Form(default=[]),
+    service_duration_minutes: list[str] = Form(default=[]),
     auth: AuthContext = Depends(require_admin),
     _csrf: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_request_db),
@@ -1251,9 +1485,17 @@ def dashboard_create_clinic(
     """Create a new clinic directly from the web dashboard and persist in DB."""
     repo = ChatbotRepository(db, scope=auth.scope)
     _ensure_clinics_seeded(repo)
+    raw_form = await request.form()
     resolved_handoff = bool(notify_on_handoff) if notification_form_submitted == "1" else (True if notify_on_handoff is None else notify_on_handoff)
     resolved_lead = bool(notify_on_qualified_lead) if notification_form_submitted == "1" else (True if notify_on_qualified_lead is None else notify_on_qualified_lead)
+    resolved_booking_req = (
+        bool(notify_on_booking_request)
+        if notification_form_submitted == "1"
+        else (True if notify_on_booking_request is None else notify_on_booking_request)
+    )
+    sched_payload = None
     try:
+        sched_payload = _extract_scheduling_form_payload(raw_form)
         resolved_slug, config, phone_id, active_flag, default_flag, snapshot = _parse_clinic_form(
             name=name,
             slug=slug,
@@ -1269,6 +1511,7 @@ def dashboard_create_clinic(
             meta_phone_number_id=meta_phone_number_id,
             notify_on_handoff=resolved_handoff,
             notify_on_qualified_lead=resolved_lead,
+            notify_on_booking_request=resolved_booking_req,
             allow_simulator_notifications=allow_simulator_notifications,
             notification_use_template_always=notification_use_template_always,
             handoff_template_name=handoff_template_name,
@@ -1281,6 +1524,8 @@ def dashboard_create_clinic(
             service_description=service_description,
             service_price_mode=service_price_mode,
             service_price=service_price,
+            service_duration_minutes=service_duration_minutes,
+            scheduling_payload=sched_payload,
         )
         created = repo.create_clinic(
             slug=resolved_slug,
@@ -1305,6 +1550,7 @@ def dashboard_create_clinic(
             meta_phone_number_id=meta_phone_number_id,
             notify_on_handoff=resolved_handoff,
             notify_on_qualified_lead=resolved_lead,
+            notify_on_booking_request=resolved_booking_req,
             allow_simulator_notifications=allow_simulator_notifications,
             notification_use_template_always=notification_use_template_always,
             handoff_template_name=handoff_template_name,
@@ -1316,6 +1562,8 @@ def dashboard_create_clinic(
             service_description=service_description,
             service_price_mode=service_price_mode,
             service_price=service_price,
+            service_duration_minutes=service_duration_minutes,
+            scheduling_payload=sched_payload,
         )
         return _render_clinics_manager(
             request,
@@ -1339,7 +1587,7 @@ def dashboard_create_clinic(
 
 
 @app.post("/dashboard/clinics/{slug}", response_class=HTMLResponse)
-def dashboard_update_clinic(
+async def dashboard_update_clinic(
     request: Request,
     slug: str,
     name: str = Form(""),
@@ -1356,6 +1604,7 @@ def dashboard_update_clinic(
     notification_form_submitted: str = Form(""),
     notify_on_handoff: bool | None = Form(default=None),
     notify_on_qualified_lead: bool | None = Form(default=None),
+    notify_on_booking_request: bool | None = Form(default=None),
     allow_simulator_notifications: bool = Form(default=False),
     notification_use_template_always: bool = Form(default=False),
     handoff_template_name: str = Form(""),
@@ -1367,6 +1616,7 @@ def dashboard_update_clinic(
     service_description: list[str] = Form(default=[]),
     service_price_mode: list[str] = Form(default=[]),
     service_price: list[str] = Form(default=[]),
+    service_duration_minutes: list[str] = Form(default=[]),
     auth: AuthContext = Depends(require_admin),
     _csrf: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_request_db),
@@ -1374,9 +1624,17 @@ def dashboard_update_clinic(
     """Update an existing clinic in DB directly from the web dashboard."""
     repo = ChatbotRepository(db, scope=auth.scope)
     _ensure_clinics_seeded(repo)
+    raw_form = await request.form()
     resolved_handoff = bool(notify_on_handoff) if notification_form_submitted == "1" else (True if notify_on_handoff is None else notify_on_handoff)
     resolved_lead = bool(notify_on_qualified_lead) if notification_form_submitted == "1" else (True if notify_on_qualified_lead is None else notify_on_qualified_lead)
+    resolved_booking_req = (
+        bool(notify_on_booking_request)
+        if notification_form_submitted == "1"
+        else (True if notify_on_booking_request is None else notify_on_booking_request)
+    )
+    sched_payload = None
     try:
+        sched_payload = _extract_scheduling_form_payload(raw_form)
         _, config, phone_id, active_flag, default_flag, _ = _parse_clinic_form(
             name=name,
             slug=slug,
@@ -1392,6 +1650,7 @@ def dashboard_update_clinic(
             meta_phone_number_id=meta_phone_number_id,
             notify_on_handoff=resolved_handoff,
             notify_on_qualified_lead=resolved_lead,
+            notify_on_booking_request=resolved_booking_req,
             allow_simulator_notifications=allow_simulator_notifications,
             notification_use_template_always=notification_use_template_always,
             handoff_template_name=handoff_template_name,
@@ -1404,6 +1663,8 @@ def dashboard_update_clinic(
             service_description=service_description,
             service_price_mode=service_price_mode,
             service_price=service_price,
+            service_duration_minutes=service_duration_minutes,
+            scheduling_payload=sched_payload,
             force_slug=slug,
         )
         updated = repo.update_clinic(
@@ -1431,6 +1692,7 @@ def dashboard_update_clinic(
             meta_phone_number_id=meta_phone_number_id,
             notify_on_handoff=resolved_handoff,
             notify_on_qualified_lead=resolved_lead,
+            notify_on_booking_request=resolved_booking_req,
             allow_simulator_notifications=allow_simulator_notifications,
             notification_use_template_always=notification_use_template_always,
             handoff_template_name=handoff_template_name,
@@ -1442,6 +1704,8 @@ def dashboard_update_clinic(
             service_description=service_description,
             service_price_mode=service_price_mode,
             service_price=service_price,
+            service_duration_minutes=service_duration_minutes,
+            scheduling_payload=sched_payload,
         )
         return _render_clinics_manager(
             request,
@@ -1704,6 +1968,445 @@ def dashboard_guide_document(
     )
 
 
+_APPOINTMENT_STATUS_LABELS: dict[str, str] = {
+    "pending_confirmation": "Aguardando Confirmação",
+    "confirmed": "Confirmado na Agenda",
+    "confirmed_by_patient": "Presença Confirmada",
+    "reschedule_requested": "Remarcação Solicitada",
+    "cancelled_by_patient": "Cancelado pelo Paciente",
+    "cancelled_by_clinic": "Cancelado pela Clínica",
+    "rejected": "Recusado",
+    "rescheduled": "Remarcado",
+}
+
+
+def _resolve_clinic_record_for_appointment(db: Session, appt) -> ClinicModel | None:
+    """Lookup ClinicModel for an appointment record via clinic_id or clinic_name."""
+    if appt.clinic_id is not None:
+        rec = db.query(ClinicModel).filter(ClinicModel.id == appt.clinic_id).first()
+        if rec is not None:
+            return rec
+    return db.query(ClinicModel).filter(ClinicModel.name == appt.clinic_name).first()
+
+
+def _render_appointments_panel(
+    request: Request,
+    repo: ChatbotRepository,
+    auth: AuthContext,
+    *,
+    clinic: str | None = None,
+    mode: str = "real",
+    status: str = "all",
+    action_message: str | None = None,
+    action_error: str | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Render HTMX Appointments & Reminders partial scoped to the active tenant and real/sandbox filter."""
+    _ensure_clinics_seeded(repo)
+    available_clinics = _list_clinic_choices(repo)
+    clinic_name = _scoped_clinic_filter(auth, clinic, available_clinics)
+    view_mode = mode if mode in {"real", "sandbox", "all"} else "real"
+    only_sandbox = False if view_mode == "real" else (True if view_mode == "sandbox" else None)
+
+    all_in_mode = repo.list_appointments(
+        clinic_name=clinic_name,
+        status="all",
+        include_sandbox=(view_mode != "real"),
+        only_sandbox=only_sandbox,
+        limit=200,
+    )
+    filtered = [row for row in all_in_mode if status == "all" or row.status == status]
+
+    pending_count = sum(1 for r in all_in_mode if r.status == "pending_confirmation")
+    confirmed_count = sum(1 for r in all_in_mode if r.status in {"confirmed", "confirmed_by_patient"})
+    patient_confirmed_count = sum(1 for r in all_in_mode if r.status == "confirmed_by_patient")
+    reminders_sent_count = sum(
+        1 for r in all_in_mode for rem in (r.reminders or []) if rem.status in {"sent", "delivered", "read"}
+    )
+
+    clinics_by_id = {c.id: c for c in repo.list_clinics()}
+    clinics_by_name = {c.name: c for c in clinics_by_id.values()}
+
+    formatted_items = []
+    for row in filtered:
+        c_rec = clinics_by_id.get(row.clinic_id) or clinics_by_name.get(row.clinic_name)
+        tz_name = (getattr(c_rec, "timezone", None) or "America/Sao_Paulo") if c_rec else "America/Sao_Paulo"
+        date_str, time_str, _ = format_appointment_datetime_pt(
+            ensure_utc(row.starts_at) or row.starts_at,
+            tz_name,
+        )
+        formatted_items.append(
+            {
+                "id": row.id,
+                "clinic_name": row.clinic_name,
+                "patient_name": row.patient_name,
+                "patient_phone": row.patient_phone,
+                "service_name": row.service_name,
+                "duration_minutes": row.duration_minutes,
+                "date_str": date_str,
+                "time_str": time_str,
+                "status": row.status,
+                "status_label": _APPOINTMENT_STATUS_LABELS.get(row.status, row.status),
+                "source": row.source,
+                "is_sandbox": row.is_sandbox,
+                "calendar_provider": row.calendar_provider,
+                "rescheduled_from_id": row.rescheduled_from_id,
+                "reminders": row.reminders,
+            }
+        )
+
+    tomorrow_local = (datetime.now(ZoneInfo("America/Sao_Paulo")) + timedelta(days=1)).replace(
+        hour=10, minute=0, second=0, microsecond=0
+    )
+    default_test_slug = (
+        auth.scope.clinic_slug
+        if not auth.is_agency_admin and auth.scope.clinic_slug
+        else (available_clinics[0]["slug"] if available_clinics else settings.active_client)
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/appointments_panel.html",
+        context={
+            "appointments": formatted_items,
+            "pending_count": pending_count,
+            "confirmed_count": confirmed_count,
+            "patient_confirmed_count": patient_confirmed_count,
+            "reminders_sent_count": reminders_sent_count,
+            "view_mode": view_mode,
+            "status_filter": status,
+            "available_clinics": available_clinics,
+            "default_test_slug": default_test_slug,
+            "default_test_datetime": tomorrow_local.strftime("%Y-%m-%dT%H:%M"),
+            "action_message": action_message,
+            "action_error": action_error,
+        },
+        status_code=status_code,
+    )
+
+
+@app.get("/dashboard/appointments", response_class=HTMLResponse)
+def dashboard_appointments_partial(
+    request: Request,
+    clinic: str | None = None,
+    mode: str = "real",
+    status: str = "all",
+    auth: AuthContext = Depends(require_user),
+    db: Session = Depends(get_request_db),
+):
+    """Return HTMX partial listing clinic pre-bookings, confirmed appointments, and reminders."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    return _render_appointments_panel(request, repo, auth, clinic=clinic, mode=mode, status=status)
+
+
+@app.post("/dashboard/appointments/{appointment_id}/confirm", response_class=HTMLResponse)
+async def dashboard_confirm_appointment(
+    request: Request,
+    appointment_id: int,
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="real"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Confirm a pre-booking, write calendar event, schedule reminders, and notify the patient on WhatsApp."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    appt = repo.get_appointment(appointment_id)
+    if appt is None:
+        return _render_appointments_panel(
+            request,
+            repo,
+            auth,
+            clinic=clinic,
+            mode=mode,
+            status=status,
+            action_error="Agendamento não encontrado ou fora do seu acesso.",
+            status_code=404,
+        )
+
+    clinic_rec = _resolve_clinic_record_for_appointment(db, appt)
+    clinic_cfg = clinic_record_to_config(clinic_rec) if clinic_rec else web_orchestrator.clinic_config
+    phone_number_id = clinic_rec.meta_phone_number_id if clinic_rec else None
+    gateway = _resolve_gateway_for_phone_number_id(phone_number_id)
+
+    try:
+        res = await SchedulingService(web_orchestrator.lead_service.notification_service).confirm_appointment(
+            db=db,
+            repo=repo,
+            appointment_id=appointment_id,
+            clinic_config=clinic_cfg,
+            gateway=gateway,
+            confirmed_by_user_id=auth.user.id,
+            meta_phone_number_id=phone_number_id,
+            send_confirmation=True,
+        )
+    except FileNotFoundError as err:
+        return _render_appointments_panel(
+            request, repo, auth, clinic=clinic, mode=mode, status=status, action_error=str(err), status_code=404
+        )
+    except (ValueError, CalendarProviderError) as err:
+        return _render_appointments_panel(
+            request, repo, auth, clinic=clinic, mode=mode, status=status, action_error=str(err), status_code=422
+        )
+
+    if res.whatsapp_mode == "sandbox_simulated":
+        msg = f"Agendamento #{res.appointment.id} confirmado na Agenda de Testes (nenhum WhatsApp real disparado)."
+    elif res.whatsapp_sent:
+        msg = f"Agendamento #{res.appointment.id} confirmado na agenda e WhatsApp enviado ao paciente ({res.whatsapp_mode})."
+    else:
+        msg = (
+            f"Agendamento #{res.appointment.id} confirmado na agenda, mas o aviso WhatsApp falhou: "
+            f"{res.whatsapp_error or 'verifique Operação ao Vivo'}."
+        )
+    return _render_appointments_panel(
+        request, repo, auth, clinic=clinic, mode=mode, status=status, action_message=msg
+    )
+
+
+@app.post("/dashboard/appointments/{appointment_id}/reject", response_class=HTMLResponse)
+async def dashboard_reject_appointment(
+    request: Request,
+    appointment_id: int,
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="real"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Reject a pending pre-booking without creating a calendar event."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    appt = repo.get_appointment(appointment_id)
+    if appt is None:
+        return _render_appointments_panel(
+            request, repo, auth, clinic=clinic, mode=mode, status=status, action_error="Agendamento não encontrado.", status_code=404
+        )
+    clinic_rec = _resolve_clinic_record_for_appointment(db, appt)
+    clinic_cfg = clinic_record_to_config(clinic_rec) if clinic_rec else web_orchestrator.clinic_config
+    await SchedulingService(web_orchestrator.lead_service.notification_service).cancel_or_reject_appointment(
+        db=db,
+        repo=repo,
+        appointment_id=appointment_id,
+        clinic_config=clinic_cfg,
+        new_status="rejected",
+        notify_patient=False,
+    )
+    return _render_appointments_panel(
+        request,
+        repo,
+        auth,
+        clinic=clinic,
+        mode=mode,
+        status=status,
+        action_message=f"Pré-agendamento #{appointment_id} recusado.",
+    )
+
+
+@app.post("/dashboard/appointments/{appointment_id}/cancel", response_class=HTMLResponse)
+async def dashboard_cancel_appointment(
+    request: Request,
+    appointment_id: int,
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="real"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Cancel a confirmed appointment from the dashboard and skip pending reminders."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    appt = repo.get_appointment(appointment_id)
+    if appt is None:
+        return _render_appointments_panel(
+            request, repo, auth, clinic=clinic, mode=mode, status=status, action_error="Agendamento não encontrado.", status_code=404
+        )
+    clinic_rec = _resolve_clinic_record_for_appointment(db, appt)
+    clinic_cfg = clinic_record_to_config(clinic_rec) if clinic_rec else web_orchestrator.clinic_config
+    phone_number_id = clinic_rec.meta_phone_number_id if clinic_rec else None
+    gateway = _resolve_gateway_for_phone_number_id(phone_number_id)
+    await SchedulingService(web_orchestrator.lead_service.notification_service).cancel_or_reject_appointment(
+        db=db,
+        repo=repo,
+        appointment_id=appointment_id,
+        clinic_config=clinic_cfg,
+        new_status="cancelled_by_clinic",
+        gateway=gateway,
+        meta_phone_number_id=phone_number_id,
+        notify_patient=not appt.is_sandbox,
+    )
+    return _render_appointments_panel(
+        request,
+        repo,
+        auth,
+        clinic=clinic,
+        mode=mode,
+        status=status,
+        action_message=f"Agendamento #{appointment_id} cancelado e lembretes pendentes suspensos.",
+    )
+
+
+@app.post("/dashboard/appointments/sync", response_class=HTMLResponse)
+async def dashboard_sync_appointments(
+    request: Request,
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="real"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Manually trigger calendar sync and due reminder dispatch from the dashboard."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    service = ReminderService(web_orchestrator.lead_service.notification_service)
+    if auth.is_agency_admin:
+        summary = await service.run_due_reminders(db=db, gateway_resolver=_resolve_gateway_for_phone_number_id)
+    else:
+        clinic_rec = db.query(ClinicModel).filter(ClinicModel.id == auth.scope.clinic_id).first()
+        sync_res = (
+            service.sync_clinic_calendar_events(db=db, clinic_record=clinic_rec)
+            if clinic_rec is not None
+            else {"imported": 0, "updated": 0, "skipped_no_phone": 0, "errors": 0}
+        )
+        summary = {
+            "synced_imported": sync_res["imported"],
+            "synced_updated": sync_res["updated"],
+            "sent": 0,
+        }
+    msg = (
+        f"Sincronização concluída: {summary.get('synced_imported', 0)} evento(s) importado(s), "
+        f"{summary.get('synced_updated', 0)} atualizado(s) e {summary.get('sent', 0)} lembrete(s) enviado(s)."
+    )
+    return _render_appointments_panel(request, repo, auth, clinic=clinic, mode=mode, status=status, action_message=msg)
+
+
+@app.post("/dashboard/appointments/test-block", response_class=HTMLResponse)
+def dashboard_create_test_calendar_block(
+    request: Request,
+    clinic_slug: str = Form(""),
+    starts_at_local: str = Form(...),
+    duration_minutes: int = Form(60),
+    service_name: str = Form("Bloqueio de Teste (Simulado)"),
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="sandbox"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Create a simulated busy interval in the isolated Test Calendar for /chat testing."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    _ensure_clinics_seeded(repo)
+    target_slug = (clinic_slug or "").strip() or (
+        auth.scope.clinic_slug if not auth.is_agency_admin else settings.active_client
+    )
+    if not auth.is_agency_admin and target_slug != auth.scope.clinic_slug:
+        raise HTTPException(status_code=403, detail="Operador só pode gerenciar a agenda de testes da própria clínica.")
+    clinic_rec = repo.get_clinic_by_slug(target_slug)
+    if clinic_rec is None:
+        return _render_appointments_panel(
+            request, repo, auth, clinic=clinic, mode=mode, status=status, action_error="Clínica não encontrada.", status_code=404
+        )
+
+    tz = ZoneInfo(clinic_rec.timezone or "America/Sao_Paulo")
+    try:
+        parsed_local = datetime.fromisoformat(starts_at_local.strip())
+    except ValueError:
+        return _render_appointments_panel(
+            request,
+            repo,
+            auth,
+            clinic=clinic,
+            mode="sandbox",
+            status=status,
+            action_error="Data/hora inválida para bloqueio de teste.",
+            status_code=422,
+        )
+    if parsed_local.tzinfo is None:
+        parsed_local = parsed_local.replace(tzinfo=tz)
+    starts_utc = parsed_local.astimezone(timezone.utc)
+    dur = max(10, min(480, int(duration_minutes or 60)))
+    ends_utc = starts_utc + timedelta(minutes=dur)
+
+    repo.create_appointment(
+        clinic_id=clinic_rec.id,
+        clinic_name=clinic_rec.name,
+        patient_name="Bloqueio Teste",
+        patient_phone="0000000000",
+        service_name=(service_name or "Bloqueio de Teste").strip()[:180],
+        duration_minutes=dur,
+        starts_at=starts_utc,
+        ends_at=ends_utc,
+        status="confirmed",
+        source="simulator_test",
+        is_sandbox=True,
+        calendar_provider="test_calendar",
+    )
+    return _render_appointments_panel(
+        request,
+        repo,
+        auth,
+        clinic=clinic,
+        mode="sandbox",
+        status=status,
+        action_message="Bloqueio adicionado na Agenda de Testes! O Simulador /chat evitará esse horário.",
+    )
+
+
+@app.post("/dashboard/appointments/test-clear", response_class=HTMLResponse)
+def dashboard_clear_test_calendar(
+    request: Request,
+    clinic: str | None = Form(default=None),
+    mode: str = Form(default="sandbox"),
+    status: str = Form(default="all"),
+    auth: AuthContext = Depends(require_csrf),
+    db: Session = Depends(get_request_db),
+):
+    """Clear isolated Test Calendar appointments within active tenant scope."""
+    repo = ChatbotRepository(db, scope=auth.scope)
+    target_clinic_id = None
+    if not auth.is_agency_admin:
+        target_clinic_id = auth.scope.clinic_id
+    elif clinic:
+        available = _list_clinic_choices(repo)
+        resolved_name = _resolve_clinic_filter(clinic, available)
+        rec = db.query(ClinicModel).filter(ClinicModel.name == resolved_name).first() if resolved_name else None
+        target_clinic_id = rec.id if rec else None
+    deleted = repo.clear_sandbox_appointments(clinic_id=target_clinic_id)
+    return _render_appointments_panel(
+        request,
+        repo,
+        auth,
+        clinic=clinic,
+        mode="sandbox",
+        status=status,
+        action_message=f"Agenda de Testes limpa ({deleted} registro(s) removido(s)).",
+    )
+
+
+@app.post("/admin/reminders/run")
+async def run_reminders_endpoint(
+    request: Request,
+    x_admin_token: str | None = Header(None, alias="X-Admin-Token"),
+    auth: AuthContext | None = Depends(get_optional_auth),
+    db: Session = Depends(get_request_db),
+):
+    """Trigger calendar event sync and due 24h/2h reminder dispatches (for external cron or agency admin)."""
+    if x_admin_token is not None:
+        expected_token = (settings.admin_debug_token or "").strip()
+        if not expected_token:
+            raise HTTPException(status_code=503, detail="Admin debug token is not configured.")
+        if not hmac.compare_digest(x_admin_token.strip(), expected_token):
+            raise HTTPException(status_code=401, detail="Unauthorized admin token.")
+    elif auth is not None:
+        if not auth.is_agency_admin:
+            raise HTTPException(status_code=403, detail="Acesso restrito a administradores da agência.")
+        await require_csrf(request, auth)
+    else:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    summary = await ReminderService(web_orchestrator.lead_service.notification_service).run_due_reminders(
+        db=db,
+        gateway_resolver=_resolve_gateway_for_phone_number_id,
+    )
+    return {"status": "ok", **summary}
+
+
 @app.post("/chat", response_class=HTMLResponse)
 async def chat_message(
     request: Request,
@@ -1740,6 +2443,7 @@ async def chat_message(
     sandbox_session_id = f"web_{target_slug[:50]}:u{auth.user.id}:{safe_suffix}"
 
     pending_notifications: list[PendingNotification] = []
+    booking_events: list[dict] = []
     response = await run_in_threadpool(
         orchestrator.process_message,
         user_text=cleaned,
@@ -1750,6 +2454,7 @@ async def chat_message(
         clinic_config=clinic_cfg,
         clinic_id=clinic_record.id if clinic_record else None,
         pending_notifications=pending_notifications,
+        booking_events=booking_events,
     )
 
     notification_feedback: dict | None = None
@@ -1819,7 +2524,7 @@ async def chat_message(
     else:
         mode = "patient_turn"
 
-    return templates.TemplateResponse(
+    tpl_resp = templates.TemplateResponse(
         request=request,
         name="partials/chat_messages.html",
         context={
@@ -1827,8 +2532,12 @@ async def chat_message(
             "cleaned": cleaned,
             "response": response,
             "notification_feedback": notification_feedback,
+            "booking_events": booking_events,
         },
     )
+    if booking_events:
+        tpl_resp.headers["HX-Trigger"] = "refreshAppointments"
+    return tpl_resp
 
 
 @app.post("/chat/reset", response_class=HTMLResponse)

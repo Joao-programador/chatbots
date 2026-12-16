@@ -9,3 +9,5 @@ psycopg[binary]==3.3.6
 Jinja2==3.1.6
 python-multipart==0.0.32
 google-genai==2.31.0
+google-auth==2.62.0
+tzdata==2026.5

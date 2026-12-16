@@ -87,9 +87,37 @@ class Settings(BaseSettings):
         default="alerta_novo_lead_clinica",
         description="Default Meta Utility template name for qualified lead reception alerts (131047 fallback)",
     )
+    meta_booking_confirmation_template_name: str = Field(
+        default="confirmacao_agendamento_clinica",
+        description="Default Meta Utility template name for patient appointment confirmation (131047 fallback)",
+    )
+    meta_reminder_template_name: str = Field(
+        default="lembrete_consulta_clinica",
+        description="Default Meta Utility template name for 24h/2h appointment reminders",
+    )
     meta_template_language: str = Field(
         default="pt_BR",
         description="Default Meta Message Template language code",
+    )
+
+    # Google Calendar & Scheduling (Phase 15)
+    google_service_account_json: str = Field(
+        default="",
+        description="Google Service Account JSON string used to access shared clinic Google Calendars",
+    )
+    google_service_account_file: str = Field(
+        default="",
+        description="Optional path to Google Service Account JSON file on disk (fallback when JSON env is empty)",
+    )
+    reminder_scheduler_enabled: bool = Field(
+        default=True,
+        description="Enable background periodic polling for appointment sync and 24h/2h reminders",
+    )
+    reminder_poll_interval_seconds: int = Field(
+        default=300,
+        ge=15,
+        le=3600,
+        description="Interval in seconds between background reminder scheduler sweeps",
     )
 
     # Active Client (name of the YAML file in clients/ without extension)

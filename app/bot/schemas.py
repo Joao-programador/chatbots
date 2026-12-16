@@ -26,6 +26,27 @@ class LeadFields(BaseModel):
     )
 
 
+class BookingRequest(BaseModel):
+    """Structured scheduling request emitted by the LLM when a patient picks or changes a verified slot."""
+
+    action: Literal["none", "pre_book", "reschedule", "cancel"] = Field(
+        default="none",
+        description="Scheduling action requested by the patient in this turn.",
+    )
+    selected_slot_iso: str | None = Field(
+        default=None,
+        description="Exact ISO-8601 slot timestamp copied verbatim from HORÁRIOS REAIS DISPONÍVEIS NA AGENDA.",
+    )
+    service_name: str | None = Field(
+        default=None,
+        description="Exact service/procedure name being booked or rescheduled.",
+    )
+    notes: str | None = Field(
+        default=None,
+        description="Optional short booking note from the patient.",
+    )
+
+
 class BotResponse(BaseModel):
     """Structured, validated response returned by the LLM."""
 
@@ -36,6 +57,7 @@ class BotResponse(BaseModel):
         "greeting",
         "faq",
         "lead_qualification",
+        "scheduling",
         "handoff",
         "opt_out",
         "other",
@@ -45,6 +67,10 @@ class BotResponse(BaseModel):
     lead_fields: LeadFields = Field(
         default_factory=LeadFields,
         description="Updated lead qualification fields extracted so far.",
+    )
+    booking_request: BookingRequest = Field(
+        default_factory=BookingRequest,
+        description="Optional scheduling action with an exact verified slot ISO from the calendar.",
     )
     handoff: bool = Field(
         default=False,

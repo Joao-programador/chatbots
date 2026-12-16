@@ -95,6 +95,12 @@
               Sempre Template
             </span>
             {% endif %}
+            <span class="px-2 py-0.5 rounded-sm border font-label {% if c.calendar_provider == 'google_calendar' %}bg-info-container text-on-info-container border-info/25{% else %}bg-light-surface-container text-light-on-surface-variant border-light-outline-variant{% endif %}">
+              Agenda: {{ "Google Calendar" if c.calendar_provider == "google_calendar" else "Interna" }}
+            </span>
+            <span class="px-2 py-0.5 rounded-sm border font-label {% if c.reminders_enabled %}bg-light-secondary-container text-light-on-secondary-container border-light-primary/20{% else %}bg-light-surface-container text-light-on-surface-variant border-light-outline-variant{% endif %}">
+              Lembretes: {{ "ON" if c.reminders_enabled else "OFF" }}
+            </span>
           </div>
         </div>
       </div>

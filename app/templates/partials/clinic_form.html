@@ -243,7 +243,7 @@
       {% for svc in form_data.services %}
       <div class="service-row p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant space-y-gutter-sm text-body-sm">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div class="sm:col-span-5">
+          <div class="sm:col-span-4">
             <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Nome do serviço *</label>
             <input
               type="text"
@@ -253,7 +253,7 @@
               placeholder="Ex: Limpeza Dental"
               class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
           </div>
-          <div class="sm:col-span-4">
+          <div class="sm:col-span-3">
             <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Regra de preço</label>
             <select
               name="service_price_mode"
@@ -272,6 +272,17 @@
               placeholder="180.00"
               {% if svc.price_mode == "eval" %}readonly{% endif %}
               class="field-control service-price-input w-full min-h-10 {% if svc.price_mode == 'eval' %}opacity-45 bg-light-surface-container{% else %}bg-light-surface-container-lowest{% endif %} text-light-on-surface placeholder:text-light-outline rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Duração (min)</label>
+            <input
+              type="number"
+              name="service_duration_minutes"
+              min="10"
+              max="480"
+              value="{{ svc.duration_str | default('') }}"
+              placeholder="Padrão"
+              class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline rounded-md px-2.5 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
           </div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-end gap-2.5">
@@ -356,6 +367,19 @@
       <label class="flex items-start gap-2.5 p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface cursor-pointer select-none">
         <input
           type="checkbox"
+          name="notify_on_booking_request"
+          value="true"
+          {% if form_data.notify_on_booking_request %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+        <span>
+          <strong class="block font-label text-label-lg text-light-on-surface">Alertar em pré-agendamento / remarcação</strong>
+          <span class="text-[11px] text-light-on-surface-variant">Avisa a recepção para clicar em Confirmar na aba Agendamentos.</span>
+        </span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface cursor-pointer select-none">
+        <input
+          type="checkbox"
           name="allow_simulator_notifications"
           value="true"
           {% if form_data.allow_simulator_notifications %}checked{% endif %}
@@ -410,6 +434,207 @@
           value="{{ form_data.template_language or 'pt_BR' }}"
           placeholder="pt_BR"
           class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline font-mono rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+      </div>
+    </div>
+  </div>
+
+  <!-- Agenda Real, Grade Semanal & Lembretes 24h/2h (Fase 15) -->
+  <div class="space-y-gutter-md pt-gutter-md border-t border-light-outline-variant">
+    <input type="hidden" name="scheduling_form_submitted" value="1">
+    <div>
+      <h4 class="font-label text-label-sm text-light-on-surface uppercase">Agenda Real, Google Calendar &amp; Lembretes (24h / 2h)</h4>
+      <p class="text-[11px] text-light-on-surface-variant mt-0.5">
+        Define onde os horários livres são consultados em produção e personaliza os lembretes anti-no-show da clínica.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+      <div>
+        <label for="clinic-calendar-provider" class="block font-label text-label-sm text-light-on-surface mb-1">Provedor de Agenda</label>
+        <select
+          id="clinic-calendar-provider"
+          name="calendar_provider"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+          <option value="internal" {% if form_data.calendar_provider != 'google_calendar' %}selected{% endif %}>Agenda Interna no Painel (Sem Google)</option>
+          <option value="google_calendar" {% if form_data.calendar_provider == 'google_calendar' %}selected{% endif %}>Google Calendar (Service Account)</option>
+        </select>
+      </div>
+      <div>
+        <label for="clinic-google-calendar-id" class="block font-label text-label-sm text-light-on-surface mb-1">Google Calendar ID</label>
+        <input
+          id="clinic-google-calendar-id"
+          type="text"
+          name="google_calendar_id"
+          value="{{ form_data.google_calendar_id or '' }}"
+          placeholder="Ex: clinica@gmail.com ou xxx@group.calendar.google.com"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline font-mono rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+      </div>
+    </div>
+
+    {% if service_account_email %}
+    <div class="p-gutter-sm rounded-md bg-info-container/60 border border-info/25 text-[12px] text-on-info-container flex flex-wrap items-center justify-between gap-2">
+      <span>
+        Compartilhe a agenda Google da clínica com <code id="sa-email-copy" class="font-mono font-semibold">{{ service_account_email }}</code> (permissão <strong>Alterar eventos</strong>).
+      </span>
+      <button
+        type="button"
+        onclick="copyGuideText('sa-email-copy', this)"
+        class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-info/30 text-on-info-container font-label text-[11px] cursor-pointer">
+        Copiar E-mail
+      </button>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md">
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Fuso Horário</label>
+        <input
+          type="text"
+          name="timezone"
+          value="{{ form_data.timezone or 'America/Sao_Paulo' }}"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface font-mono rounded-md px-3 py-1.5 border border-light-outline-variant">
+      </div>
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Duração padrão (min)</label>
+        <input
+          type="number"
+          name="default_slot_duration_minutes"
+          min="10"
+          max="480"
+          value="{{ form_data.default_slot_duration_minutes | default(60) }}"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface rounded-md px-3 py-1.5 border border-light-outline-variant">
+      </div>
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Antecedência mín. (min)</label>
+        <input
+          type="number"
+          name="min_booking_notice_minutes"
+          min="0"
+          max="10080"
+          value="{{ form_data.min_booking_notice_minutes | default(120) }}"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface rounded-md px-3 py-1.5 border border-light-outline-variant">
+      </div>
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Horizonte busca (dias)</label>
+        <input
+          type="number"
+          name="booking_horizon_days"
+          min="1"
+          max="90"
+          value="{{ form_data.booking_horizon_days | default(14) }}"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface rounded-md px-3 py-1.5 border border-light-outline-variant">
+      </div>
+    </div>
+
+    <!-- Grade Semanal Estruturada -->
+    <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant p-gutter-md space-y-2">
+      <p class="font-label text-label-sm text-light-on-surface">Grade Semanal de Atendimento (Horários Reais)</p>
+      <div class="space-y-1.5">
+        {% set weekday_items = [('mon', 'Segunda'), ('tue', 'Terça'), ('wed', 'Quarta'), ('thu', 'Quinta'), ('fri', 'Sexta'), ('sat', 'Sábado'), ('sun', 'Domingo')] %}
+        {% for day_key, day_label in weekday_items %}
+        {% set d = form_data.schedule_grid[day_key] %}
+        <div class="grid grid-cols-2 sm:grid-cols-12 items-center gap-2 text-body-sm py-1 border-b border-light-outline-variant/60 last:border-b-0">
+          <label class="col-span-2 sm:col-span-3 flex items-center gap-2 font-label text-label-sm text-light-on-surface cursor-pointer">
+            <input
+              type="checkbox"
+              name="schedule_enabled_{{ day_key }}"
+              value="true"
+              {% if d.enabled %}checked{% endif %}
+              class="w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+            <span>{{ day_label }}</span>
+          </label>
+          <div class="sm:col-span-2">
+            <input type="text" name="schedule_start_{{ day_key }}" value="{{ d.start }}" placeholder="08:00" aria-label="Início {{ day_label }}"
+              class="w-full min-h-8 font-mono text-[12px] bg-light-surface-container-lowest text-light-on-surface rounded px-2 py-1 border border-light-outline-variant">
+          </div>
+          <div class="sm:col-span-2">
+            <input type="text" name="schedule_end_{{ day_key }}" value="{{ d.end }}" placeholder="18:00" aria-label="Fim {{ day_label }}"
+              class="w-full min-h-8 font-mono text-[12px] bg-light-surface-container-lowest text-light-on-surface rounded px-2 py-1 border border-light-outline-variant">
+          </div>
+          <div class="sm:col-span-2">
+            <input type="text" name="schedule_break_start_{{ day_key }}" value="{{ d.break_start or '' }}" placeholder="Almoço (ex 12:00)" aria-label="Início almoço {{ day_label }}"
+              class="w-full min-h-8 font-mono text-[12px] bg-light-surface-container-lowest text-light-on-surface rounded px-2 py-1 border border-light-outline-variant">
+          </div>
+          <div class="sm:col-span-3">
+            <input type="text" name="schedule_break_end_{{ day_key }}" value="{{ d.break_end or '' }}" placeholder="Fim almoço (ex 13:00)" aria-label="Fim almoço {{ day_label }}"
+              class="w-full min-h-8 font-mono text-[12px] bg-light-surface-container-lowest text-light-on-surface rounded px-2 py-1 border border-light-outline-variant">
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Personalizacao de Lembretes -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <label class="flex items-start gap-2.5 p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="reminders_enabled"
+          value="true"
+          {% if form_data.reminders_enabled %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+        <span>
+          <strong class="block font-label text-label-lg text-light-on-surface">Ativar lembretes automáticos</strong>
+          <span class="text-[11px] text-light-on-surface-variant">Dispara lembretes no WhatsApp antes da consulta para reduzir faltas.</span>
+        </span>
+      </label>
+
+      <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+        <label for="clinic-reminder-scope" class="block font-label text-label-sm text-light-on-surface mb-1">Eventos incluídos nos lembretes</label>
+        <select
+          id="clinic-reminder-scope"
+          name="reminder_scope"
+          class="field-control w-full min-h-9 bg-light-surface-container-lowest text-light-on-surface rounded-md px-2.5 py-1 border border-light-outline-variant">
+          <option value="all_calendar_events" {% if form_data.reminder_scope != 'bot_only' %}selected{% endif %}>Todos os eventos (Bot + Manuais da Agenda)</option>
+          <option value="bot_only" {% if form_data.reminder_scope == 'bot_only' %}selected{% endif %}>Apenas agendamentos feitos pelo Bot</option>
+        </select>
+      </div>
+
+      <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">
+        <label class="flex items-center gap-2 font-label text-label-sm text-light-on-surface cursor-pointer">
+          <input type="checkbox" name="reminder_24h_enabled" value="true" {% if form_data.reminder_24h_enabled %}checked{% endif %}
+            class="w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+          <span>1º Lembrete (horas antes):</span>
+        </label>
+        <input type="number" name="reminder_24h_hours_before" min="1" max="168" value="{{ form_data.reminder_24h_hours_before | default(24) }}"
+          class="w-20 min-h-8 bg-light-surface-container-lowest text-light-on-surface rounded px-2 border border-light-outline-variant font-mono text-[12px]">
+      </div>
+
+      <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">
+        <label class="flex items-center gap-2 font-label text-label-sm text-light-on-surface cursor-pointer">
+          <input type="checkbox" name="reminder_2h_enabled" value="true" {% if form_data.reminder_2h_enabled %}checked{% endif %}
+            class="w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+          <span>2º Lembrete (horas antes):</span>
+        </label>
+        <input type="number" name="reminder_2h_hours_before" min="1" max="48" value="{{ form_data.reminder_2h_hours_before | default(2) }}"
+          class="w-20 min-h-8 bg-light-surface-container-lowest text-light-on-surface rounded px-2 border border-light-outline-variant font-mono text-[12px]">
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-end">
+      <label class="flex items-start gap-2.5 p-gutter-sm rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="reminder_use_template_always"
+          value="true"
+          {% if form_data.reminder_use_template_always %}checked{% endif %}
+          class="mt-0.5 w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
+        <span>
+          <strong class="block font-label text-label-sm text-light-on-surface">Lembrete sempre via Template Meta</strong>
+          <span class="text-[11px] text-light-on-surface-variant">Recomendado fora da janela de 24h.</span>
+        </span>
+      </label>
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Template confirmação cliente</label>
+        <input type="text" name="booking_confirmation_template_name" value="{{ form_data.booking_confirmation_template_name or '' }}"
+          placeholder="confirmacao_agendamento_clinica"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface font-mono rounded-md px-3 py-1.5 border border-light-outline-variant">
+      </div>
+      <div>
+        <label class="block font-label text-label-sm text-light-on-surface mb-1">Template lembrete 24h/2h</label>
+        <input type="text" name="reminder_template_name" value="{{ form_data.reminder_template_name or '' }}"
+          placeholder="lembrete_consulta_clinica"
+          class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface font-mono rounded-md px-3 py-1.5 border border-light-outline-variant">
       </div>
     </div>
   </div>

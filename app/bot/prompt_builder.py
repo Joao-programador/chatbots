@@ -4,6 +4,7 @@ import json
 
 from app.bot.clinic_config import ClinicConfig
 from app.bot.schemas import LeadFields
+from app.calendar.base import SlotOption
 
 
 def build_system_prompt(
@@ -11,6 +12,8 @@ def build_system_prompt(
     current_lead: LeadFields | None = None,
     is_first_message: bool = False,
     user_phone: str | None = None,
+    available_slots: list[SlotOption] | None = None,
+    active_appointments: list[dict] | None = None,
 ) -> str:
     """Build the system instruction prompt enforcing clinic rules and security constraints.
 
@@ -25,13 +28,18 @@ def build_system_prompt(
     """
     clinic = clinic_config.clinic
 
-    # Format services with prices or evaluation note
+    # Format services with prices or evaluation note and optional duration
     services_text_list = []
     for s in clinic_config.services:
+        duration_label = f" | Duração: {s.duration_minutes} min" if s.duration_minutes else ""
         if s.price is not None:
-            services_text_list.append(f"- **{s.name}**: {s.description} (Valor: R$ {s.price:.2f})")
+            services_text_list.append(
+                f"- **{s.name}**: {s.description} (Valor: R$ {s.price:.2f}{duration_label})"
+            )
         else:
-            services_text_list.append(f"- **{s.name}**: {s.description} (Valor: Sob avaliação individual na consulta)")
+            services_text_list.append(
+                f"- **{s.name}**: {s.description} (Valor: Sob avaliação individual na consulta{duration_label})"
+            )
     services_formatted = "\n".join(services_text_list)
 
     # Format payment methods
@@ -48,6 +56,37 @@ def build_system_prompt(
         else ""
     )
 
+    # Real-time calendar availability block (Phase 15 anti-hallucination)
+    scheduling_block = ""
+    if available_slots is not None:
+        if available_slots:
+            slots_lines = "\n".join(
+                f"- `{slot.iso_key}` -> {slot.label} (duração {slot.duration_minutes} min)"
+                for slot in available_slots
+            )
+            scheduling_block = (
+                "\n### HORÁRIOS REAIS DISPONÍVEIS NA AGENDA (USE EXCLUSIVAMENTE ESTES):\n"
+                f"{slots_lines}\n"
+                "- **REGRA ANTI-ALUCINAÇÃO DE AGENDA:** NUNCA invente datas ou horários fora da lista acima.\n"
+                "- Quando o paciente perguntar disponibilidade ou quiser agendar/remarcar, sugira de 3 a 4 opções reais da lista acima.\n"
+                "- Quando o paciente escolher explicitamente um horário listado acima, preencha `intent: \"scheduling\"`, "
+                "`booking_request.action` (`\"pre_book\"` ou `\"reschedule\"`), `booking_request.selected_slot_iso` com a chave exata entre crases "
+                "e `booking_request.service_name` com o serviço escolhido, avisando que o pré-agendamento foi enviado para confirmação da recepção.\n"
+            )
+        else:
+            scheduling_block = (
+                "\n### HORÁRIOS REAIS DISPONÍVEIS NA AGENDA:\n"
+                "- Não há horários livres disponíveis na janela consultada da agenda.\n"
+                "- NÃO invente horários. Informe cordialmente e pergunte se deseja falar com a recepção (handoff) para encaixe.\n"
+            )
+
+    active_appts_block = ""
+    if active_appointments:
+        appt_lines = "\n".join(
+            f"- Agendamento #{a['id']}: {a['service_name']} em {a['label']} (status: {a['status']})"
+            for a in active_appointments
+        )
+        active_appts_block = f"\n### AGENDAMENTOS ATIVOS DESTE PACIENTE:\n{appt_lines}\n"
     # Lead state representation (minimizes raw patient phone PII sent to external LLM)
     lead_state = current_lead or LeadFields()
     lead_context = {
@@ -82,6 +121,7 @@ Seu objetivo é prestar um atendimento acolhedor, rápido e profissional via Wha
 Dados já coletados até o momento:
 {lead_context_json}
 Primeira mensagem do contato: {"SIM" if is_first_message else "NÃO"}
+{active_appts_block}{scheduling_block}
 
 ---
 ### SUAS REGRAS DE OURO DE COMPORTAMENTO (INQUEBRÁVEIS):
@@ -132,8 +172,9 @@ Primeira mensagem do contato: {"SIM" if is_first_message else "NÃO"}
 9. **FORMATO OBRIGATÓRIO DA SUA RESPOSTA:**
    - Você DEVE responder SEMPRE em formato JSON estrito, sem textos adicionais fora do JSON, seguindo os campos:
      - `reply`: Texto exato para o WhatsApp.
-     - `intent`: Um de ["greeting", "faq", "lead_qualification", "handoff", "opt_out", "other"].
+     - `intent`: Um de ["greeting", "faq", "lead_qualification", "scheduling", "handoff", "opt_out", "other"].
      - `lead_fields`: Objeto contendo `name`, `phone`, `phone_confirmed`, `desired_service`.
+     - `booking_request`: Objeto contendo `action` ("none" | "pre_book" | "reschedule" | "cancel"), `selected_slot_iso` (chave ISO exata da lista de horários ou null), `service_name` (ou null) e `notes` (ou null).
      - `handoff`: Booleano (true ou false).
      - `handoff_reason`: Texto com o motivo (ou null se handoff for false).
 """

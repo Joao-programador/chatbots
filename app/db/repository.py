@@ -13,10 +13,20 @@ from app.bot.clinic_config import (
     ClinicConfig,
     list_available_clinics,
     load_clinic_by_slug,
+    serialize_schedule_grid,
     serialize_services,
 )
 from app.bot.schemas import LeadFields
-from app.db.models import ClinicModel, ConversationModel, LeadModel, MessageModel, NotificationLogModel, utc_now
+from app.db.models import (
+    AppointmentModel,
+    AppointmentReminderModel,
+    ClinicModel,
+    ConversationModel,
+    LeadModel,
+    MessageModel,
+    NotificationLogModel,
+    utc_now,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,53 +72,41 @@ class ChatbotRepository:
         self.db = db
         self.scope = scope
 
-    def _scope_conv_query(self, query):
-        """Restrict conversation queries to the authorized tenant when scoped as clinic_operator."""
+    def _scope_tenant_model(self, query, model_cls):
+        """Restrict queries for any clinic-bound model to the authorized tenant when scoped as clinic_operator."""
         if self.scope is None or self.scope.is_admin:
             return query
         if self.scope.clinic_id is None:
             return query.filter(false())
         return query.filter(
             or_(
-                ConversationModel.clinic_id == self.scope.clinic_id,
+                model_cls.clinic_id == self.scope.clinic_id,
                 and_(
-                    ConversationModel.clinic_id.is_(None),
-                    ConversationModel.clinic_name == (self.scope.clinic_name or ""),
+                    model_cls.clinic_id.is_(None),
+                    model_cls.clinic_name == (self.scope.clinic_name or ""),
                 ),
             )
         )
+
+    def _scope_conv_query(self, query):
+        """Restrict conversation queries to the authorized tenant when scoped as clinic_operator."""
+        return self._scope_tenant_model(query, ConversationModel)
 
     def _scope_lead_query(self, query):
         """Restrict lead queries to the authorized tenant when scoped as clinic_operator."""
-        if self.scope is None or self.scope.is_admin:
-            return query
-        if self.scope.clinic_id is None:
-            return query.filter(false())
-        return query.filter(
-            or_(
-                LeadModel.clinic_id == self.scope.clinic_id,
-                and_(
-                    LeadModel.clinic_id.is_(None),
-                    LeadModel.clinic_name == (self.scope.clinic_name or ""),
-                ),
-            )
-        )
+        return self._scope_tenant_model(query, LeadModel)
 
     def _scope_notification_query(self, query):
         """Restrict notification log queries to the authorized tenant when scoped as clinic_operator."""
-        if self.scope is None or self.scope.is_admin:
-            return query
-        if self.scope.clinic_id is None:
-            return query.filter(false())
-        return query.filter(
-            or_(
-                NotificationLogModel.clinic_id == self.scope.clinic_id,
-                and_(
-                    NotificationLogModel.clinic_id.is_(None),
-                    NotificationLogModel.clinic_name == (self.scope.clinic_name or ""),
-                ),
-            )
-        )
+        return self._scope_tenant_model(query, NotificationLogModel)
+
+    def _scope_appointment_query(self, query):
+        """Restrict appointment queries to the authorized tenant when scoped as clinic_operator."""
+        return self._scope_tenant_model(query, AppointmentModel)
+
+    def _scope_reminder_query(self, query):
+        """Restrict appointment reminder queries to the authorized tenant when scoped as clinic_operator."""
+        return self._scope_tenant_model(query, AppointmentReminderModel)
 
     def _resolve_clinic_id(self, clinic_name: str, explicit_clinic_id: int | None = None) -> int | None:
         """Resolve relational clinic_id without risking ambiguity across duplicate clinic names."""
@@ -423,6 +421,46 @@ class ChatbotRepository:
     # MULTI-CLINIC PERSISTENT CRUD & YAML SEED
     # =========================================================================
 
+    @staticmethod
+    def _apply_clinic_config_fields(record: ClinicModel, cfg: ClinicConfig) -> None:
+        """Apply validated ClinicConfig properties onto a ClinicModel ORM instance."""
+        c = cfg.clinic
+        record.name = c.name.strip()
+        record.address = c.address.strip()
+        record.phone = c.phone.strip()
+        record.notification_phone = c.notification_phone.strip()
+        record.business_hours = c.business_hours.strip()
+        record.tone_of_voice = c.tone_of_voice.strip()
+        record.cancellation_policy = c.cancellation_policy.strip()
+        record.additional_details = (c.additional_details or "").strip()
+        record.payment_methods = list(c.payment_methods)
+        record.services = serialize_services(cfg.services)
+        record.prohibited_topics = list(cfg.prohibited_topics)
+        record.notify_on_handoff = bool(c.notify_on_handoff)
+        record.notify_on_qualified_lead = bool(c.notify_on_qualified_lead)
+        record.notify_on_booking_request = bool(c.notify_on_booking_request)
+        record.allow_simulator_notifications = bool(c.allow_simulator_notifications)
+        record.notification_use_template_always = bool(c.notification_use_template_always)
+        record.handoff_template_name = (c.handoff_template_name or "").strip()
+        record.lead_template_name = (c.lead_template_name or "").strip()
+        record.booking_confirmation_template_name = (c.booking_confirmation_template_name or "").strip()
+        record.reminder_template_name = (c.reminder_template_name or "").strip()
+        record.template_language = (c.template_language or "pt_BR").strip() or "pt_BR"
+        record.timezone = (c.timezone or "America/Sao_Paulo").strip() or "America/Sao_Paulo"
+        record.calendar_provider = c.calendar_provider
+        record.google_calendar_id = (c.google_calendar_id or "").strip() or None
+        record.default_slot_duration_minutes = int(c.default_slot_duration_minutes)
+        record.min_booking_notice_minutes = int(c.min_booking_notice_minutes)
+        record.booking_horizon_days = int(c.booking_horizon_days)
+        record.schedule_grid = serialize_schedule_grid(c.schedule_grid)
+        record.reminders_enabled = bool(c.reminders_enabled)
+        record.reminder_scope = c.reminder_scope
+        record.reminder_24h_enabled = bool(c.reminder_24h_enabled)
+        record.reminder_24h_hours_before = int(c.reminder_24h_hours_before)
+        record.reminder_2h_enabled = bool(c.reminder_2h_enabled)
+        record.reminder_2h_hours_before = int(c.reminder_2h_hours_before)
+        record.reminder_use_template_always = bool(c.reminder_use_template_always)
+
     def sync_yaml_clinics_to_db(
         self,
         active_slug: str,
@@ -451,28 +489,11 @@ class ChatbotRepository:
 
             record = ClinicModel(
                 slug=slug,
-                name=cfg.clinic.name,
-                address=cfg.clinic.address,
-                phone=cfg.clinic.phone,
-                notification_phone=cfg.clinic.notification_phone,
-                business_hours=cfg.clinic.business_hours,
-                tone_of_voice=cfg.clinic.tone_of_voice,
-                cancellation_policy=cfg.clinic.cancellation_policy,
-                additional_details=(cfg.clinic.additional_details or "").strip(),
-                payment_methods=list(cfg.clinic.payment_methods),
-                services=serialize_services(cfg.services),
-                prohibited_topics=list(cfg.prohibited_topics),
                 meta_phone_number_id=assign_phone,
-                notify_on_handoff=bool(cfg.clinic.notify_on_handoff),
-                notify_on_qualified_lead=bool(cfg.clinic.notify_on_qualified_lead),
-                allow_simulator_notifications=bool(cfg.clinic.allow_simulator_notifications),
-                notification_use_template_always=bool(cfg.clinic.notification_use_template_always),
-                handoff_template_name=(cfg.clinic.handoff_template_name or "").strip(),
-                lead_template_name=(cfg.clinic.lead_template_name or "").strip(),
-                template_language=(cfg.clinic.template_language or "pt_BR").strip() or "pt_BR",
                 is_active=True,
                 is_default=assign_default,
             )
+            self._apply_clinic_config_fields(record, cfg)
             self.db.add(record)
             if assign_default:
                 has_default = True
@@ -587,28 +608,11 @@ class ChatbotRepository:
         has_any = self.db.query(ClinicModel).first() is not None
         record = ClinicModel(
             slug=cleaned_slug,
-            name=config.clinic.name.strip(),
-            address=config.clinic.address.strip(),
-            phone=config.clinic.phone.strip(),
-            notification_phone=config.clinic.notification_phone.strip(),
-            business_hours=config.clinic.business_hours.strip(),
-            tone_of_voice=config.clinic.tone_of_voice.strip(),
-            cancellation_policy=config.clinic.cancellation_policy.strip(),
-            additional_details=(config.clinic.additional_details or "").strip(),
-            payment_methods=list(config.clinic.payment_methods),
-            services=serialize_services(config.services),
-            prohibited_topics=list(config.prohibited_topics),
             meta_phone_number_id=cleaned_phone_id,
-            notify_on_handoff=bool(config.clinic.notify_on_handoff),
-            notify_on_qualified_lead=bool(config.clinic.notify_on_qualified_lead),
-            allow_simulator_notifications=bool(config.clinic.allow_simulator_notifications),
-            notification_use_template_always=bool(config.clinic.notification_use_template_always),
-            handoff_template_name=(config.clinic.handoff_template_name or "").strip(),
-            lead_template_name=(config.clinic.lead_template_name or "").strip(),
-            template_language=(config.clinic.template_language or "pt_BR").strip() or "pt_BR",
             is_active=is_active,
             is_default=is_default or (not has_any),
         )
+        self._apply_clinic_config_fields(record, config)
         self.db.add(record)
         self.db.commit()
         self.db.refresh(record)
@@ -653,25 +657,8 @@ class ChatbotRepository:
                 record.is_default = False
             record.is_active = is_active
 
-        record.name = new_name
-        record.address = config.clinic.address.strip()
-        record.phone = config.clinic.phone.strip()
-        record.notification_phone = config.clinic.notification_phone.strip()
-        record.business_hours = config.clinic.business_hours.strip()
-        record.tone_of_voice = config.clinic.tone_of_voice.strip()
-        record.cancellation_policy = config.clinic.cancellation_policy.strip()
-        record.additional_details = (config.clinic.additional_details or "").strip()
-        record.payment_methods = list(config.clinic.payment_methods)
-        record.services = serialize_services(config.services)
-        record.prohibited_topics = list(config.prohibited_topics)
+        self._apply_clinic_config_fields(record, config)
         record.meta_phone_number_id = cleaned_phone_id
-        record.notify_on_handoff = bool(config.clinic.notify_on_handoff)
-        record.notify_on_qualified_lead = bool(config.clinic.notify_on_qualified_lead)
-        record.allow_simulator_notifications = bool(config.clinic.allow_simulator_notifications)
-        record.notification_use_template_always = bool(config.clinic.notification_use_template_always)
-        record.handoff_template_name = (config.clinic.handoff_template_name or "").strip()
-        record.lead_template_name = (config.clinic.lead_template_name or "").strip()
-        record.template_language = (config.clinic.template_language or "pt_BR").strip() or "pt_BR"
         record.updated_at = utc_now()
 
         if old_name != new_name:
@@ -682,6 +669,8 @@ class ChatbotRepository:
             )
             conv_match = ConversationModel.clinic_id == record.id
             lead_match = LeadModel.clinic_id == record.id
+            appt_match = AppointmentModel.clinic_id == record.id
+            rem_match = AppointmentReminderModel.clinic_id == record.id
             if not other_same_name:
                 conv_match = or_(
                     conv_match,
@@ -691,12 +680,28 @@ class ChatbotRepository:
                     lead_match,
                     and_(LeadModel.clinic_id.is_(None), LeadModel.clinic_name == old_name),
                 )
+                appt_match = or_(
+                    appt_match,
+                    and_(AppointmentModel.clinic_id.is_(None), AppointmentModel.clinic_name == old_name),
+                )
+                rem_match = or_(
+                    rem_match,
+                    and_(AppointmentReminderModel.clinic_id.is_(None), AppointmentReminderModel.clinic_name == old_name),
+                )
             self.db.query(ConversationModel).filter(conv_match).update(
                 {ConversationModel.clinic_name: new_name, ConversationModel.clinic_id: record.id},
                 synchronize_session=False,
             )
             self.db.query(LeadModel).filter(lead_match).update(
                 {LeadModel.clinic_name: new_name, LeadModel.clinic_id: record.id},
+                synchronize_session=False,
+            )
+            self.db.query(AppointmentModel).filter(appt_match).update(
+                {AppointmentModel.clinic_name: new_name, AppointmentModel.clinic_id: record.id},
+                synchronize_session=False,
+            )
+            self.db.query(AppointmentReminderModel).filter(rem_match).update(
+                {AppointmentReminderModel.clinic_name: new_name, AppointmentReminderModel.clinic_id: record.id},
                 synchronize_session=False,
             )
 
@@ -878,13 +883,325 @@ class ChatbotRepository:
         for notif in old_notifications:
             self.db.delete(notif)
 
+        old_appointments = self.db.query(AppointmentModel).filter(AppointmentModel.created_at < cutoff_date).all()
+        for appt in old_appointments:
+            self.db.delete(appt)
+
         self.db.commit()
         logger.info(
-            "Rotina LGPD: %d conversas e %d logs de notificação antigos foram excluídos.",
+            "Rotina LGPD: %d conversas, %d logs de notificação e %d agendamentos antigos foram excluídos.",
             count,
             len(old_notifications),
+            len(old_appointments),
         )
         return count
+
+    # =========================================================================
+    # APPOINTMENTS & REMINDERS (PHASE 15)
+    # =========================================================================
+
+    def create_appointment(
+        self,
+        *,
+        clinic_name: str,
+        patient_phone: str,
+        service_name: str,
+        starts_at: datetime,
+        ends_at: datetime,
+        duration_minutes: int = 60,
+        clinic_id: int | None = None,
+        conversation_id: int | None = None,
+        lead_id: int | None = None,
+        patient_name: str | None = None,
+        status: str = "pending_confirmation",
+        source: str = "bot",
+        is_sandbox: bool = False,
+        calendar_provider: str = "internal",
+        external_calendar_id: str | None = None,
+        external_event_id: str | None = None,
+        professional_name: str | None = None,
+        rescheduled_from_id: int | None = None,
+        notes: str | None = None,
+    ) -> AppointmentModel:
+        """Persist a new appointment or pre-booking with dual-written clinic_id."""
+        resolved_clinic_id = self._resolve_clinic_id(clinic_name, clinic_id)
+        appt = AppointmentModel(
+            clinic_id=resolved_clinic_id,
+            clinic_name=clinic_name,
+            conversation_id=conversation_id,
+            lead_id=lead_id,
+            patient_name=patient_name,
+            patient_phone=patient_phone,
+            service_name=service_name,
+            duration_minutes=duration_minutes,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            status=status,
+            source=source,
+            is_sandbox=bool(is_sandbox),
+            calendar_provider=calendar_provider,
+            external_calendar_id=external_calendar_id,
+            external_event_id=external_event_id,
+            professional_name=professional_name,
+            rescheduled_from_id=rescheduled_from_id,
+            notes=notes,
+        )
+        self.db.add(appt)
+        self.db.commit()
+        self.db.refresh(appt)
+        return appt
+
+    def get_appointment(self, appointment_id: int) -> AppointmentModel | None:
+        """Fetch an appointment with its reminders within the active tenant scope."""
+        query = (
+            self._scope_appointment_query(self.db.query(AppointmentModel))
+            .options(selectinload(AppointmentModel.reminders))
+            .filter(AppointmentModel.id == appointment_id)
+        )
+        return query.first()
+
+    def get_appointment_by_external_event(
+        self,
+        *,
+        clinic_id: int | None,
+        clinic_name: str,
+        external_event_id: str,
+    ) -> AppointmentModel | None:
+        """Find a synced calendar appointment by external_event_id scoped to a clinic."""
+        cleaned = (external_event_id or "").strip()
+        if not cleaned:
+            return None
+        query = self.db.query(AppointmentModel).filter(AppointmentModel.external_event_id == cleaned)
+        if clinic_id is not None:
+            query = query.filter(AppointmentModel.clinic_id == clinic_id)
+        else:
+            query = query.filter(AppointmentModel.clinic_name == clinic_name)
+        return query.first()
+
+    def list_appointments(
+        self,
+        *,
+        clinic_name: str | None = None,
+        status: str | None = None,
+        include_sandbox: bool = False,
+        only_sandbox: bool | None = None,
+        limit: int = 100,
+    ) -> list[AppointmentModel]:
+        """List appointments within tenant scope prioritizing pending confirmation first."""
+        query = self._scope_appointment_query(self.db.query(AppointmentModel)).options(
+            selectinload(AppointmentModel.reminders)
+        )
+        if clinic_name:
+            query = query.filter(AppointmentModel.clinic_name == clinic_name)
+        if status and status != "all":
+            query = query.filter(AppointmentModel.status == status)
+        if only_sandbox is True:
+            query = query.filter(AppointmentModel.is_sandbox.is_(True))
+        elif only_sandbox is False or not include_sandbox:
+            query = query.filter(AppointmentModel.is_sandbox.is_(False))
+        return (
+            query.order_by(
+                case((AppointmentModel.status == "pending_confirmation", 0), else_=1),
+                AppointmentModel.starts_at.asc(),
+                AppointmentModel.id.desc(),
+            )
+            .limit(limit)
+            .all()
+        )
+
+    def count_pending_appointments(
+        self,
+        *,
+        clinic_name: str | None = None,
+        include_sandbox: bool = False,
+    ) -> int:
+        """Count appointments awaiting reception confirmation within tenant scope."""
+        query = self._scope_appointment_query(self.db.query(AppointmentModel)).filter(
+            AppointmentModel.status == "pending_confirmation"
+        )
+        if clinic_name:
+            query = query.filter(AppointmentModel.clinic_name == clinic_name)
+        if not include_sandbox:
+            query = query.filter(AppointmentModel.is_sandbox.is_(False))
+        return query.count()
+
+    def list_active_appointments_for_patient(
+        self,
+        *,
+        clinic_id: int | None,
+        clinic_name: str,
+        patient_phone: str | None = None,
+        conversation_id: int | None = None,
+        is_sandbox: bool | None = None,
+    ) -> list[AppointmentModel]:
+        """Return active future/recent appointments for a patient to match reminder replies or rescheduling."""
+        active_statuses = ("pending_confirmation", "confirmed", "confirmed_by_patient", "reschedule_requested")
+        query = self.db.query(AppointmentModel).options(selectinload(AppointmentModel.reminders)).filter(
+            AppointmentModel.status.in_(active_statuses)
+        )
+        if clinic_id is not None:
+            query = query.filter(AppointmentModel.clinic_id == clinic_id)
+        else:
+            query = query.filter(AppointmentModel.clinic_name == clinic_name)
+        if is_sandbox is not None:
+            query = query.filter(AppointmentModel.is_sandbox.is_(bool(is_sandbox)))
+
+        match_clauses = []
+        if conversation_id is not None:
+            match_clauses.append(AppointmentModel.conversation_id == conversation_id)
+        if patient_phone:
+            match_clauses.append(AppointmentModel.patient_phone == patient_phone)
+        if not match_clauses:
+            return []
+        query = query.filter(or_(*match_clauses))
+        return query.order_by(AppointmentModel.starts_at.asc(), AppointmentModel.id.desc()).all()
+
+    def list_internal_busy_intervals(
+        self,
+        *,
+        clinic_id: int | None,
+        clinic_name: str,
+        start_utc: datetime,
+        end_utc: datetime,
+        is_sandbox: bool = False,
+        exclude_appointment_id: int | None = None,
+    ) -> list[AppointmentModel]:
+        """Return overlapping active internal or test-calendar appointments occupying slots."""
+        occupying_statuses = ("pending_confirmation", "confirmed", "confirmed_by_patient")
+        query = self.db.query(AppointmentModel).filter(
+            AppointmentModel.status.in_(occupying_statuses),
+            AppointmentModel.is_sandbox.is_(bool(is_sandbox)),
+            AppointmentModel.starts_at < end_utc,
+            AppointmentModel.ends_at > start_utc,
+        )
+        if clinic_id is not None:
+            query = query.filter(AppointmentModel.clinic_id == clinic_id)
+        else:
+            query = query.filter(AppointmentModel.clinic_name == clinic_name)
+        if exclude_appointment_id is not None:
+            query = query.filter(AppointmentModel.id != exclude_appointment_id)
+        return query.order_by(AppointmentModel.starts_at.asc()).all()
+
+    def update_appointment(self, appointment_id: int, **fields) -> AppointmentModel | None:
+        """Update fields on an appointment within current tenant scope."""
+        appt = self.get_appointment(appointment_id)
+        if appt is None:
+            return None
+        for key, value in fields.items():
+            setattr(appt, key, value)
+        appt.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(appt)
+        return appt
+
+    def clear_sandbox_appointments(self, clinic_id: int | None = None) -> int:
+        """Delete test-calendar appointments (is_sandbox=True) within current tenant scope."""
+        query = self._scope_appointment_query(self.db.query(AppointmentModel)).filter(
+            AppointmentModel.is_sandbox.is_(True)
+        )
+        if clinic_id is not None:
+            query = query.filter(AppointmentModel.clinic_id == clinic_id)
+        rows = query.all()
+        deleted = len(rows)
+        for row in rows:
+            self.db.delete(row)
+        self.db.commit()
+        return deleted
+
+    def create_or_get_reminder(
+        self,
+        *,
+        appointment_id: int,
+        clinic_id: int | None,
+        clinic_name: str,
+        reminder_type: str,
+        scheduled_for: datetime,
+        status: str = "pending",
+        delivery_mode: str = "template",
+        template_name: str | None = None,
+    ) -> AppointmentReminderModel:
+        """Idempotently create or fetch a scheduled reminder slot for (appointment_id, reminder_type)."""
+        existing = (
+            self.db.query(AppointmentReminderModel)
+            .filter(
+                AppointmentReminderModel.appointment_id == appointment_id,
+                AppointmentReminderModel.reminder_type == reminder_type,
+            )
+            .first()
+        )
+        if existing is not None:
+            return existing
+        resolved_clinic_id = self._resolve_clinic_id(clinic_name, clinic_id)
+        row = AppointmentReminderModel(
+            appointment_id=appointment_id,
+            clinic_id=resolved_clinic_id,
+            clinic_name=clinic_name,
+            reminder_type=reminder_type,
+            scheduled_for=scheduled_for,
+            status=status,
+            delivery_mode=delivery_mode,
+            template_name=template_name,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        return row
+
+    def skip_pending_reminders_for_appointment(self, appointment_id: int, *, reason: str = "cancelled") -> int:
+        """Mark pending reminders as skipped when an appointment is cancelled or rejected."""
+        rows = (
+            self.db.query(AppointmentReminderModel)
+            .filter(
+                AppointmentReminderModel.appointment_id == appointment_id,
+                AppointmentReminderModel.status == "pending",
+            )
+            .all()
+        )
+        for row in rows:
+            row.status = "skipped"
+            row.error_message = reason
+            row.updated_at = utc_now()
+        if rows:
+            self.db.commit()
+        return len(rows)
+
+    def list_due_reminders(self, now_utc: datetime | None = None, limit: int = 100) -> list[AppointmentReminderModel]:
+        """Fetch pending reminders whose scheduled_for timestamp has arrived."""
+        cutoff = now_utc or utc_now()
+        return (
+            self.db.query(AppointmentReminderModel)
+            .options(joinedload(AppointmentReminderModel.appointment))
+            .filter(
+                AppointmentReminderModel.status == "pending",
+                AppointmentReminderModel.scheduled_for <= cutoff,
+            )
+            .order_by(AppointmentReminderModel.scheduled_for.asc(), AppointmentReminderModel.id.asc())
+            .limit(limit)
+            .all()
+        )
+
+    def get_reminder_by_meta_message_id(self, meta_message_id: str) -> AppointmentReminderModel | None:
+        """Lookup an appointment reminder by its Meta Cloud API message ID."""
+        cleaned = (meta_message_id or "").strip()
+        if not cleaned:
+            return None
+        return (
+            self.db.query(AppointmentReminderModel)
+            .filter(AppointmentReminderModel.meta_message_id == cleaned)
+            .first()
+        )
+
+    def update_reminder_status(self, reminder_id: int, **fields) -> AppointmentReminderModel | None:
+        """Update delivery status or patient response fields on an appointment reminder."""
+        row = self.db.query(AppointmentReminderModel).filter(AppointmentReminderModel.id == reminder_id).first()
+        if row is None:
+            return None
+        for key, value in fields.items():
+            setattr(row, key, value)
+        row.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(row)
+        return row
 
     def get_agency_metrics(
         self,

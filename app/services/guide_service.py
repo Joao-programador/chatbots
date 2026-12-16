@@ -426,18 +426,18 @@ def build_live_rules_snapshot() -> dict:
         },
         {
             "step": "7",
-            "title": "IA Gemini + Cadeia de Fallback",
-            "detail": "Envia catálogo real do banco/YAML + últimos 10 turnos e exige JSON estrito (BotResponse).",
+            "title": "Agenda Real + IA Gemini",
+            "detail": "Consulta horários livres reais (Google Calendar ou Agenda Interna/Testes) e exige JSON estrito (BotResponse + BookingRequest).",
         },
         {
             "step": "8",
-            "title": "Trava Matemática de Preço",
-            "detail": "Inspeciona cada valor em R$ na saída; se não existir no catálogo, bloqueia e pede avaliação.",
+            "title": "Trava Anti-Alucinação (Preço e Horário)",
+            "detail": "Inspeciona cada R$ e cada slot sugerido; bloqueia valores ou horários inventados fora do cadastro/agenda.",
         },
         {
             "step": "9",
-            "title": "Persistência, Resposta & Alerta Recepção",
-            "detail": "Salva no banco, responde ao paciente e dispara alerta ativo à recepção com fallback automático para Template (131047).",
+            "title": "Persistência, Pré-Agendamento & Alertas",
+            "detail": "Salva no banco, cria pré-agendamento para confirmação da recepção e dispara alertas/lembretes via Meta Template (131047).",
         },
     ]
 
@@ -642,11 +642,39 @@ def build_live_rules_snapshot() -> dict:
             "purpose": "Template UTILITY padrão para alertas de novo lead qualificado fora da janela de 24h (erro 131047).",
         },
         {
+            "name": "META_BOOKING_CONFIRMATION_TEMPLATE_NAME",
+            "category": "Meta Templates",
+            "configured": bool(settings.meta_booking_confirmation_template_name),
+            "safe_preview": settings.meta_booking_confirmation_template_name or "Não configurado",
+            "purpose": "Template UTILITY para confirmação de consulta ao paciente fora da janela de 24h.",
+        },
+        {
+            "name": "META_REMINDER_TEMPLATE_NAME",
+            "category": "Meta Templates",
+            "configured": bool(settings.meta_reminder_template_name),
+            "safe_preview": settings.meta_reminder_template_name or "Não configurado",
+            "purpose": "Template UTILITY para lembretes automáticos 24h e 2h antes da consulta.",
+        },
+        {
             "name": "META_TEMPLATE_LANGUAGE",
             "category": "Meta Templates",
             "configured": bool(settings.meta_template_language),
             "safe_preview": settings.meta_template_language or "pt_BR",
             "purpose": "Idioma padrão dos Message Templates cadastrados no Meta Business Manager.",
+        },
+        {
+            "name": "GOOGLE_SERVICE_ACCOUNT_JSON",
+            "category": "Agenda Google",
+            "configured": bool(settings.google_service_account_json or settings.google_service_account_file),
+            "safe_preview": _secret_status_preview(settings.google_service_account_json or settings.google_service_account_file),
+            "purpose": "Credencial Service Account da agência para ler/gravar agendas Google compartilhadas pelas clínicas.",
+        },
+        {
+            "name": "REMINDER_SCHEDULER_ENABLED",
+            "category": "Agenda Google",
+            "configured": True,
+            "safe_preview": f"{settings.reminder_scheduler_enabled} ({settings.reminder_poll_interval_seconds}s)",
+            "purpose": "Ativa o loop interno periódico de sincronização e lembretes 24h/2h (complementado por POST /admin/reminders/run).",
         },
         {
             "name": "WEBHOOK_SECRET",
@@ -680,6 +708,8 @@ def build_live_rules_snapshot() -> dict:
         {"method": "GET", "path": "/dashboard/conversations/{id}", "auth": "Autenticada (Escopo Tenant)", "desc": "Histórico completo do contato e dados do lead (404 cross-tenant)."},
         {"method": "POST", "path": "/dashboard/conversations/{id}/reactivate", "auth": "Autenticada + CSRF", "desc": "Devolve conversa pausada para atendimento automático do bot."},
         {"method": "POST", "path": "/dashboard/conversations/{id}/reset-context", "auth": "Autenticada + CSRF", "desc": "Zera memória de contexto da IA preservando auditoria e opted_out."},
+        {"method": "GET / POST", "path": "/dashboard/appointments*", "auth": "Autenticada (Escopo Tenant) + CSRF", "desc": "Fila de pré-agendamentos, confirmação com envio WhatsApp, Agenda de Testes e sync Google."},
+        {"method": "POST", "path": "/admin/reminders/run", "auth": "X-Admin-Token / Admin + CSRF", "desc": "Sincroniza eventos manuais e dispara lembretes vencidos (24h/2h) para cron externo."},
         {"method": "GET / POST", "path": "/dashboard/clinics*", "auth": "Admin Agência + CSRF", "desc": "CRUD completo de clínicas no banco, ativação, padrão e seletor dinâmico."},
         {"method": "GET / POST", "path": "/admin/users*", "auth": "Admin Agência + CSRF", "desc": "Criação e ativação/bloqueio de operadores de clínica e administradores."},
         {"method": "GET", "path": "/dashboard/guide", "auth": "Admin Agência", "desc": "Central de Conhecimento, regras ao vivo, timeline 1-18 e playbook."},
@@ -729,6 +759,12 @@ def build_live_rules_snapshot() -> dict:
             "title": "Primeira Requisição Lenta (~50s)",
             "cause": "Plano gratuito do Render hiberna o container após 15 minutos sem tráfego HTTP.",
             "fix": "Comportamento normal no plano gratuito; para múltiplos clientes ativos, evoluir para Render Starter (Fase 16).",
+        },
+        {
+            "code": "Google Calendar & Cron",
+            "title": "Eventos Manuais & Lembretes 24h/2h",
+            "cause": "Eventos criados direto no Google Calendar precisam conter telefone do paciente para receber lembrete (ex.: Tel: 11999998888) e o Render Free hiberna sem tráfego.",
+            "fix": "Compartilhe a agenda com o e-mail da Service Account (permissão Alterar eventos), inclua 'Tel: DDDNúmero' na descrição e configure um cron externo a cada 10–15 min chamando POST /admin/reminders/run com X-Admin-Token.",
         },
     ]
 
@@ -972,20 +1008,17 @@ def build_roadmap_timeline() -> dict:
                 },
                 {
                     "number": 15,
-                    "title": "Agendamento Real, Agenda & Lembretes",
-                    "status": "upcoming",
-                    "priority": "Prioridade 3 — Conversão de Pacientes",
-                    "summary": "Consulta de horários disponíveis, pré-reserva integrada ao Google Calendar e lembretes anti-no-show.",
-                    "business_value": "Transforma o bot de 'capturador de lead' em 'secretária que agenda consulta sozinha'.",
-                    "when_to_build": "Quando clínicas pedirem marcação automática de horário ou redução de faltas.",
-                    "risk_if_skipped": "Paciente esfria esperando a recepcionista responder manualmente para confirmar horário.",
+                    "title": "Agendamento Real, Google Calendar & Lembretes",
+                    "status": "done",
+                    "priority": "Concluída",
+                    "summary": "Consulta real de horários livres, pré-agendamento com confirmação pela recepção na aba Agendamentos, Agenda de Testes no Simulador e lembretes 24h/2h.",
+                    "business_value": "Transforma o bot em secretária digital sem risco de inventar horários e reduz faltas com lembretes automáticos personalizáveis.",
                     "deliverables": [
-                        "Integração por clínica com Google Calendar (ou webhook de agenda/CRM externo)",
-                        "Ferramenta controlada para sugerir horários livres reais sem inventar disponibilidade",
-                        "Lembrete automático 24h e 2h antes da consulta via template Meta",
+                        "Provedores plugáveis (GoogleCalendarProvider via Service Account + InternalCalendarProvider / Agenda de Testes isolada)",
+                        "Grade semanal estruturada + duração configurável por serviço e trava anti-alucinação de horários",
+                        "Aba Agendamentos com botão Confirmar (grava evento e envia WhatsApp ao cliente) e lembretes 24h/2h personalizáveis com resposta 1/2",
                     ],
-                    "files_or_routes": ["app/services/calendar_service.py (novo)", "app/bot/orchestrator.py"],
-                    "gsd_prompt": "/gsd-python-workflow Leia .planning/STATE.md, .planning/ROADMAP.md e .planning/PROJECT.md. Vamos iniciar a Fase 15 (Discuss): integração de agenda (Google Calendar / webhook) e lembretes automáticos de confirmação.",
+                    "files_or_routes": ["app/calendar/", "app/services/scheduling_service.py", "app/services/reminder_service.py", "GET /dashboard/appointments"],
                 },
                 {
                     "number": 16,
@@ -1202,6 +1235,44 @@ def build_onboarding_playbook() -> dict:
                 "Telefone: {{3}}\n"
                 "Interesse: {{4}}\n"
                 "Entre em contato para confirmar o agendamento!"
+            ),
+        },
+        {
+            "id": "tpl-booking-confirm",
+            "name": settings.meta_booking_confirmation_template_name or "confirmacao_agendamento_clinica",
+            "category": "Utilidade (UTILITY)",
+            "language": settings.meta_template_language or "pt_BR",
+            "purpose": "Envia confirmação automática ao paciente quando a recepção clica em 'Confirmar' na aba Agendamentos (fallback 131047).",
+            "variables": [
+                "{{1}} Nome do paciente",
+                "{{2}} Serviço agendado",
+                "{{3}} Nome da clínica",
+                "{{4}} Data (DD/MM/AAAA)",
+                "{{5}} Horário (HH:MM)",
+                "{{6}} Endereço da clínica",
+            ],
+            "body_text": (
+                "Olá, {{1}}! Seu agendamento de {{2}} na {{3}} foi confirmado para {{4}} às {{5}}.\n"
+                "Endereço: {{6}}.\n"
+                "Se precisar ajustar algo, responda esta mensagem."
+            ),
+        },
+        {
+            "id": "tpl-reminder",
+            "name": settings.meta_reminder_template_name or "lembrete_consulta_clinica",
+            "category": "Utilidade (UTILITY)",
+            "language": settings.meta_template_language or "pt_BR",
+            "purpose": "Lembrete automático 24h e 2h antes da consulta (suporta resposta por texto 1/2 ou botões Quick Reply na Meta).",
+            "variables": [
+                "{{1}} Nome do paciente",
+                "{{2}} Serviço agendado",
+                "{{3}} Nome da clínica",
+                "{{4}} Data (DD/MM/AAAA)",
+                "{{5}} Horário (HH:MM)",
+            ],
+            "body_text": (
+                "Olá, {{1}}! Lembramos da sua consulta de {{2}} na {{3}} em {{4}} às {{5}}.\n"
+                "Responda 1 para Confirmar presença ou 2 se precisar Remarcar/Cancelar."
             ),
         },
     ]

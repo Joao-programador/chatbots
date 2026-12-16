@@ -71,6 +71,53 @@ def _ensure_schema_migrations(target_engine) -> None:
             ),
             ("lead_template_name", "ALTER TABLE clinics ADD COLUMN lead_template_name VARCHAR(120) NOT NULL DEFAULT ''"),
             ("template_language", "ALTER TABLE clinics ADD COLUMN template_language VARCHAR(20) NOT NULL DEFAULT 'pt_BR'"),
+            (
+                "notify_on_booking_request",
+                "ALTER TABLE clinics ADD COLUMN notify_on_booking_request BOOLEAN NOT NULL DEFAULT TRUE",
+            ),
+            (
+                "booking_confirmation_template_name",
+                "ALTER TABLE clinics ADD COLUMN booking_confirmation_template_name VARCHAR(120) NOT NULL DEFAULT ''",
+            ),
+            (
+                "reminder_template_name",
+                "ALTER TABLE clinics ADD COLUMN reminder_template_name VARCHAR(120) NOT NULL DEFAULT ''",
+            ),
+            ("timezone", "ALTER TABLE clinics ADD COLUMN timezone VARCHAR(60) NOT NULL DEFAULT 'America/Sao_Paulo'"),
+            ("calendar_provider", "ALTER TABLE clinics ADD COLUMN calendar_provider VARCHAR(30) NOT NULL DEFAULT 'internal'"),
+            ("google_calendar_id", "ALTER TABLE clinics ADD COLUMN google_calendar_id VARCHAR(255)"),
+            (
+                "default_slot_duration_minutes",
+                "ALTER TABLE clinics ADD COLUMN default_slot_duration_minutes INTEGER NOT NULL DEFAULT 60",
+            ),
+            (
+                "min_booking_notice_minutes",
+                "ALTER TABLE clinics ADD COLUMN min_booking_notice_minutes INTEGER NOT NULL DEFAULT 120",
+            ),
+            (
+                "booking_horizon_days",
+                "ALTER TABLE clinics ADD COLUMN booking_horizon_days INTEGER NOT NULL DEFAULT 14",
+            ),
+            ("schedule_grid", "ALTER TABLE clinics ADD COLUMN schedule_grid JSON NOT NULL DEFAULT '{}'"),
+            ("reminders_enabled", "ALTER TABLE clinics ADD COLUMN reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE"),
+            (
+                "reminder_scope",
+                "ALTER TABLE clinics ADD COLUMN reminder_scope VARCHAR(30) NOT NULL DEFAULT 'all_calendar_events'",
+            ),
+            ("reminder_24h_enabled", "ALTER TABLE clinics ADD COLUMN reminder_24h_enabled BOOLEAN NOT NULL DEFAULT TRUE"),
+            (
+                "reminder_24h_hours_before",
+                "ALTER TABLE clinics ADD COLUMN reminder_24h_hours_before INTEGER NOT NULL DEFAULT 24",
+            ),
+            ("reminder_2h_enabled", "ALTER TABLE clinics ADD COLUMN reminder_2h_enabled BOOLEAN NOT NULL DEFAULT TRUE"),
+            (
+                "reminder_2h_hours_before",
+                "ALTER TABLE clinics ADD COLUMN reminder_2h_hours_before INTEGER NOT NULL DEFAULT 2",
+            ),
+            (
+                "reminder_use_template_always",
+                "ALTER TABLE clinics ADD COLUMN reminder_use_template_always BOOLEAN NOT NULL DEFAULT TRUE",
+            ),
         ]
         for col_name, ddl in clinic_migrations:
             if col_name not in clinic_cols:

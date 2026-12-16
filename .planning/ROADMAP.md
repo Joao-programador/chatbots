@@ -77,9 +77,11 @@ Plataforma modular (modelo Agência / SaaS B2B) para automação de atendimento,
 
 ## Próximas Fases até Vários Clientes (Sob `/gsd-python-workflow`)
 
-- [ ] **Fase 15: Agendamento Real, Agenda & Lembretes** *(Prioridade 3 — Conversão)*
-  - [ ] Integração Google Calendar / webhook de agenda por clínica para consultar horários reais livres
-  - [ ] Lembretes automáticos 24h e 2h antes da consulta para reduzir faltas (no-show)
+- [x] **Fase 15: Agendamento Real, Google Calendar & Lembretes** *(Concluída)*
+  - [x] Provedores plugáveis (`GoogleCalendarProvider` via Service Account + `InternalCalendarProvider` / Agenda de Testes para `/chat`)
+  - [x] Grade semanal estruturada por clínica + duração configurável por serviço e trava anti-alucinação de horários
+  - [x] Pré-agendamento e remarcação pelo bot + aba `Agendamentos` com botão `Confirmar` (grava evento e envia confirmação WhatsApp com fallback `131047`)
+  - [x] Lembretes automáticos 24h e 2h personalizáveis por clínica (eventos do bot + manuais da agenda via Template `UTILITY`, respostas do paciente e endpoint cron resiliente)
 
 - [ ] **Fase 16: Infraestrutura Multi-Clientes Robusta (Multi-WABA, Mídia & Fila)** *(Prioridade 4 — Estabilidade)*
   - [ ] `meta_access_token` criptografado por clínica para clientes em Portfólios Meta separados

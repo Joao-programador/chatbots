@@ -63,5 +63,22 @@
     <strong>Alerta Recepção:</strong> {{ notification_feedback.message }}
   </div>
   {% endif %}
+
+  {% if booking_events %}
+  {% for bev in booking_events %}
+  <div class="mt-1.5 px-gutter-md py-1.5 rounded-md text-[11px] bg-info-container border border-info/25 text-on-info-container flex flex-wrap items-center gap-2">
+    <span>
+      <strong>Agenda de Testes:</strong>
+      {% if bev.action == "confirmed_by_patient" %}Presença confirmada ({{ bev.label }}){% elif bev.action == "reschedule_requested" %}Remarcação iniciada ({{ bev.label }}){% elif bev.action == "cancelled_by_patient" %}Agendamento cancelado ({{ bev.label }}){% else %}Pré-agendamento criado ({{ bev.label }}){% endif %}
+    </span>
+    <button
+      type="button"
+      onclick="openAppointmentsTab('sandbox')"
+      class="underline font-semibold cursor-pointer">
+      Abrir aba Agendamentos
+    </button>
+  </div>
+  {% endfor %}
+  {% endif %}
 </div>
 {% endif %}

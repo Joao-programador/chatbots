@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token | default('') }}">
   <title>Chatbot Clínicas IA | Painel Operacional</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect width='64' height='64' rx='16' fill='%23F5FBF5'/%3E%3Cpath d='M46.1 17.9A20 20 0 1 0 46.1 46.1' stroke='%23006948' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M33 21.5C33.8 29 34.9 30.1 42.4 32C34.9 33.9 33.8 35 33 42.5C32.2 35 31.1 33.9 23.6 32C31.1 30.1 32.2 29 33 21.5Z' fill='%2300855D'/%3E%3Ccircle cx='48.5' cy='32' r='4' fill='%23C0EDD3' stroke='%23006948' stroke-width='2'/%3E%3C/svg%3E">
   <!-- Tailwind CSS via CDN (Zero Node.js) -->
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script id="tailwind-config">
@@ -441,8 +442,12 @@
     <div class="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-sm lg:gap-gutter-md">
       <!-- Marca & Versao -->
       <div class="flex items-center gap-gutter-sm shrink-0">
-        <div class="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
-          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">clinical_notes</span>
+        <div class="w-9 h-9 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <path d="M46.1 17.9A20 20 0 1 0 46.1 46.1" stroke="#006948" stroke-width="9" stroke-linecap="round"/>
+            <path d="M33 21.5C33.8 29 34.9 30.1 42.4 32C34.9 33.9 33.8 35 33 42.5C32.2 35 31.1 33.9 23.6 32C31.1 30.1 32.2 29 33 21.5Z" fill="#00855D"/>
+            <circle cx="48.5" cy="32" r="4" fill="#C0EDD3" stroke="#006948" stroke-width="2"/>
+          </svg>
         </div>
         <div class="flex items-center gap-gutter-xs">
           <span class="font-title text-title-md text-light-on-surface">Chatbot Clínicas IA</span>
@@ -463,6 +468,21 @@
           onclick="switchTab('operacao')"
           class="tab-btn h-full inline-flex items-center border-b-2 border-light-primary text-light-on-surface font-label text-label-lg whitespace-nowrap cursor-pointer transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
           Operação ao Vivo
+        </button>
+        <button
+          id="tab-btn-agendamentos"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-agendamentos"
+          onclick="switchTab('agendamentos')"
+          class="tab-btn h-full inline-flex items-center gap-1.5 border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg whitespace-nowrap cursor-pointer transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+          <span>Agendamentos</span>
+          <span
+            id="nav-pending-appointments-badge"
+            class="{% if (pending_appointments_count | default(0)) == 0 %}hidden {% endif %}px-1.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-mono text-[10px] leading-none">
+            {{ pending_appointments_count | default(0) }}
+          </span>
         </button>
         <button
           id="tab-btn-leads"
@@ -593,6 +613,13 @@
           onclick="switchTab('operacao')"
           class="mobile-tab-btn h-full shrink-0 inline-flex items-center border-b-2 border-light-primary text-light-on-surface font-label text-label-lg whitespace-nowrap cursor-pointer">
           Operação
+        </button>
+        <button
+          type="button"
+          data-tab-btn="agendamentos"
+          onclick="switchTab('agendamentos')"
+          class="mobile-tab-btn h-full shrink-0 inline-flex items-center border-b-2 border-transparent text-light-on-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer">
+          Agenda
         </button>
         <button
           type="button"
@@ -777,7 +804,20 @@
       </section>
     </main>
 
-    <!-- ABA 2: Leads -->
+    <!-- ABA 2: Agendamentos & Lembretes (Fase 15) -->
+    <section id="panel-agendamentos" role="tabpanel" aria-labelledby="tab-btn-agendamentos" class="hidden space-y-gutter-xl">
+      <div
+        id="appointments-panel-container"
+        hx-get="/dashboard/appointments"
+        hx-include="#global-filters"
+        hx-trigger="refreshAppointments from:body">
+        <div class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-8 text-center space-y-2">
+          <p class="font-title text-title-md text-light-on-surface">Carregando fila de Agendamentos &amp; Lembretes...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: Leads -->
     <section id="panel-leads" role="tabpanel" aria-labelledby="tab-btn-leads" class="hidden space-y-gutter-xl">
       <div class="flex flex-wrap items-center justify-between gap-gutter-md">
         <div class="flex items-baseline gap-gutter-md">
@@ -888,7 +928,8 @@
             <div>
               <h2 class="font-headline text-headline-md text-light-on-surface">Simulador de Atendimento (Sandbox)</h2>
               <p class="font-body text-body-sm text-light-on-surface-variant">
-                Testa prompts, preços e transbordo com sessão isolada (<code class="font-mono text-mono-sm text-light-primary">web_sandbox</code>).
+                Testa prompts, preços, pré-agendamentos e transbordo com sessão isolada (<code class="font-mono text-mono-sm text-light-primary">web_sandbox</code>) na
+                <button type="button" onclick="openAppointmentsTab('sandbox')" class="underline text-light-primary font-semibold cursor-pointer">Agenda de Testes</button>.
                 <span id="header-typing" class="htmx-indicator text-light-primary font-semibold ml-1">Processando...</span>
               </p>
             </div>
@@ -1332,8 +1373,10 @@
 
   <script>
     const ACTIVE_CLIENT_DEFAULT = {{ active_client | tojson }};
-    const TAB_ORDER = ["operacao", "leads", "sandbox", "guia"];
+    const TAB_ORDER = ["operacao", "agendamentos", "leads", "sandbox", "guia"];
     let guideHubLoaded = false;
+    let appointmentsViewMode = "real";
+    let appointmentsStatusFilter = "all";
     let activeTimelineStatus = "all";
     let activeOpSubtab = "chat";
     let activeCsSubtab = "sandbox";
@@ -1577,6 +1620,9 @@
         }
       });
 
+      if (tabId === "agendamentos") {
+        refreshAppointments();
+      }
       if (tabId === "leads") {
         refreshLeads();
       }
@@ -1678,11 +1724,43 @@
       htmx.ajax("GET", "/leads", { target: "#leads-container", values: filters });
     }
 
+    function refreshAppointments() {
+      const filters = getFilterValues();
+      htmx.ajax("GET", "/dashboard/appointments", {
+        target: "#appointments-panel-container",
+        values: {
+          clinic: filters.clinic,
+          mode: appointmentsViewMode,
+          status: appointmentsStatusFilter,
+        },
+      });
+    }
+
+    function reloadAppointmentsPanel(opts = {}) {
+      if (opts.mode) {
+        appointmentsViewMode = opts.mode;
+      }
+      if (opts.status) {
+        appointmentsStatusFilter = opts.status;
+      }
+      refreshAppointments();
+    }
+
+    function openAppointmentsTab(mode = "real") {
+      appointmentsViewMode = mode;
+      appointmentsStatusFilter = "all";
+      switchTab("agendamentos");
+    }
+
     function refreshAllData() {
       updateExportLink();
       refreshOverview();
       refreshConversations();
       refreshLeads();
+      const apptPanel = document.getElementById("panel-agendamentos");
+      if (apptPanel && !apptPanel.classList.contains("hidden")) {
+        refreshAppointments();
+      }
     }
 
     function onGlobalFilterChange() {
@@ -1746,18 +1824,18 @@
     }
 
     function createClinicServiceRow(svc = null) {
-      const data = svc || { name: "", description: "", price_mode: "eval", price_str: "" };
+      const data = svc || { name: "", description: "", price_mode: "eval", price_str: "", duration_str: "" };
       const isEval = data.price_mode !== "fixed";
       const wrapper = document.createElement("div");
       wrapper.className = "service-row p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant space-y-gutter-sm text-body-sm";
       wrapper.innerHTML = `
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div class="sm:col-span-5">
+          <div class="sm:col-span-4">
             <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Nome do serviço *</label>
             <input type="text" name="service_name" required placeholder="Ex: Limpeza Dental"
               class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
           </div>
-          <div class="sm:col-span-4">
+          <div class="sm:col-span-3">
             <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Regra de preço</label>
             <select name="service_price_mode" onchange="toggleServicePriceInput(this)"
               class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
@@ -1769,6 +1847,11 @@
             <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Valor (R$)</label>
             <input type="text" name="service_price" placeholder="180.00"
               class="field-control service-price-input w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline rounded-md px-3 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Duração (min)</label>
+            <input type="number" name="service_duration_minutes" min="10" max="480" placeholder="Padrão"
+              class="field-control w-full min-h-10 bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-outline rounded-md px-2.5 py-1.5 border border-light-outline-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
           </div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-end gap-2.5">
@@ -1798,6 +1881,7 @@
       const nameInput = wrapper.querySelector("input[name='service_name']");
       const modeSelect = wrapper.querySelector("select[name='service_price_mode']");
       const priceInput = wrapper.querySelector("input[name='service_price']");
+      const durInput = wrapper.querySelector("input[name='service_duration_minutes']");
       const descInput = wrapper.querySelector("textarea[name='service_description']");
 
       nameInput.value = data.name || "";
@@ -1806,6 +1890,9 @@
       priceInput.readOnly = isEval;
       priceInput.classList.toggle("opacity-45", isEval);
       priceInput.classList.toggle("bg-light-surface-container", isEval);
+      if (durInput) {
+        durInput.value = data.duration_str || "";
+      }
       descInput.value = data.description || "";
       syncPreviewForTextarea(descInput);
       return wrapper;
@@ -1826,6 +1913,7 @@
         const desc = (row.querySelector("textarea[name='service_description']")?.value || "").trim();
         const mode = row.querySelector("select[name='service_price_mode']")?.value || "eval";
         const priceRaw = (row.querySelector("input[name='service_price']")?.value || "").trim();
+        const durRaw = (row.querySelector("input[name='service_duration_minutes']")?.value || "").trim();
         if (!name && !desc && !priceRaw) {
           return;
         }
@@ -1834,7 +1922,11 @@
           const parsed = Number(priceRaw.replace("R$", "").replace(",", ".").trim());
           price = Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : null;
         }
-        list.push({ name, description: desc, price });
+        const entry = { name, description: desc, price };
+        if (durRaw && /^\d+$/.test(durRaw)) {
+          entry.duration_minutes = Number(durRaw);
+        }
+        list.push(entry);
       });
       return list;
     }
@@ -2023,11 +2115,14 @@
           throw new Error(label + ": campo 'description' (ou 'descricao') é obrigatório.");
         }
         const priceInfo = parseFlexibleServicePrice(rawPrice, label);
+        const rawDur = item.duration_minutes ?? item.duracao_minutos ?? item.duration ?? item.duracao ?? null;
+        const durationStr = rawDur !== null && rawDur !== undefined && String(rawDur).trim() ? String(rawDur).trim() : "";
         return {
           name,
           description,
           price_mode: priceInfo.price_mode,
           price_str: priceInfo.price_str,
+          duration_str: durationStr,
         };
       });
     }
@@ -2723,6 +2818,24 @@
 
       if (targetRoot.id === "leads-container") {
         filterLeads();
+      }
+
+      if (targetRoot.id === "appointments-panel-container") {
+        const modeInp = document.getElementById("appointments-mode-input");
+        const statusInp = document.getElementById("appointments-status-input");
+        if (modeInp && modeInp.value) {
+          appointmentsViewMode = modeInp.value;
+        }
+        if (statusInp && statusInp.value) {
+          appointmentsStatusFilter = statusInp.value;
+        }
+        const badgeCount = document.getElementById("appointments-pending-badge-count");
+        const navBadge = document.getElementById("nav-pending-appointments-badge");
+        if (navBadge && badgeCount) {
+          const cnt = Number(badgeCount.textContent.trim() || 0);
+          navBadge.textContent = String(cnt);
+          navBadge.classList.toggle("hidden", cnt <= 0);
+        }
       }
     });
 

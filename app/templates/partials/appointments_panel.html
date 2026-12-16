@@ -1,0 +1,346 @@
+<div class="space-y-gutter-xl">
+  <!-- Contadores ocultos para sincronizar badge da aba Agendamentos -->
+  <span id="appointments-pending-badge-count" class="hidden">{{ pending_count }}</span>
+
+  {% if action_message %}
+  <div role="status" class="p-gutter-md rounded-xl bg-light-secondary-container border border-light-primary/25 text-body-sm text-light-on-secondary-container flex items-center gap-2">
+    <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">check_circle</span>
+    <span>{{ action_message }}</span>
+  </div>
+  {% endif %}
+
+  {% if action_error %}
+  <div role="alert" class="p-gutter-md rounded-xl bg-light-error-container border border-light-error/30 text-body-sm text-light-on-error-container flex items-center gap-2">
+    <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">error</span>
+    <span>{{ action_error }}</span>
+  </div>
+  {% endif %}
+
+  <!-- Cabecalho & Acoes -->
+  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+    <div>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="font-headline text-headline-lg text-light-on-surface">Agendamentos &amp; Lembretes</h1>
+        {% if view_mode == "sandbox" %}
+        <span class="px-2.5 py-0.5 rounded-sm bg-warning-container text-on-warning-container border border-warning/25 font-label text-label-sm">
+          Agenda de Testes (Simulador)
+        </span>
+        {% elif view_mode == "real" %}
+        <span class="px-2.5 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container border border-light-primary/20 font-label text-label-sm">
+          Agenda de Produção
+        </span>
+        {% endif %}
+      </div>
+      <p class="font-body text-body-sm text-light-on-surface-variant mt-0.5">
+        Confirme pré-agendamentos com 1 clique para gravar na agenda e avisar o paciente automaticamente no WhatsApp.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-gutter-sm">
+      <span id="appointments-loading" class="htmx-indicator font-label text-label-sm text-light-primary">Processando...</span>
+      <button
+        type="button"
+        hx-post="/dashboard/appointments/sync"
+        hx-target="#appointments-panel-container"
+        hx-swap="innerHTML"
+        hx-include="#global-filters, #appointments-filter-state"
+        hx-indicator="#appointments-loading"
+        class="inline-flex items-center gap-1.5 min-h-10 px-gutter-md rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg cursor-pointer transition-colors">
+        <span class="material-symbols-outlined text-[17px]" aria-hidden="true">event_repeat</span>
+        <span>Sincronizar Agenda &amp; Lembretes</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- KPIs de Agendamento -->
+  <section aria-label="Indicadores de agendamento" class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-light-outline-variant">
+    <div class="px-gutter-lg py-gutter-md space-y-0.5">
+      <p class="font-label text-label-sm text-light-on-surface-variant">Aguardando Confirmação</p>
+      <p class="font-headline text-headline-lg tabular-nums {% if pending_count > 0 %}text-warning{% else %}text-light-on-surface{% endif %}">
+        {{ pending_count }}
+      </p>
+      <p class="text-[11px] text-light-outline">Pré-agendamentos da fila</p>
+    </div>
+
+    <div class="px-gutter-lg py-gutter-md space-y-0.5">
+      <p class="font-label text-label-sm text-light-on-surface-variant">Confirmados na Agenda</p>
+      <p class="font-headline text-headline-lg text-light-primary tabular-nums">{{ confirmed_count }}</p>
+      <p class="text-[11px] text-light-outline">Eventos gravados e ativos</p>
+    </div>
+
+    <div class="px-gutter-lg py-gutter-md space-y-0.5">
+      <p class="font-label text-label-sm text-light-on-surface-variant">Presença Confirmada (Paciente)</p>
+      <p class="font-headline text-headline-lg text-on-info-container tabular-nums">{{ patient_confirmed_count }}</p>
+      <p class="text-[11px] text-light-outline">Confirmaram após lembrete</p>
+    </div>
+
+    <div class="px-gutter-lg py-gutter-md space-y-0.5">
+      <p class="font-label text-label-sm text-light-on-surface-variant">Lembretes Enviados</p>
+      <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">{{ reminders_sent_count }}</p>
+      <p class="text-[11px] text-light-outline">Disparos 24h / 2h registrados</p>
+    </div>
+  </section>
+
+  <!-- Barra de Filtros: Modo de Agenda & Status -->
+  <div id="appointments-filter-state" class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-md">
+    <input type="hidden" id="appointments-mode-input" name="mode" value="{{ view_mode }}">
+    <input type="hidden" id="appointments-status-input" name="status" value="{{ status_filter }}">
+
+    <div class="inline-flex items-center gap-1 p-1 rounded-md bg-light-surface-container border border-light-outline-variant self-start" role="group" aria-label="Alternar agenda real ou de testes">
+      <button
+        type="button"
+        onclick="reloadAppointmentsPanel({ mode: 'real', status: '{{ status_filter }}' })"
+        class="min-h-8 px-3 rounded-sm font-label text-label-sm cursor-pointer transition-colors {% if view_mode == 'real' %}bg-light-surface-container-lowest text-light-on-surface shadow-sm{% else %}text-light-on-surface-variant hover:text-light-on-surface{% endif %}">
+        Agenda Real
+      </button>
+      <button
+        type="button"
+        onclick="reloadAppointmentsPanel({ mode: 'sandbox', status: '{{ status_filter }}' })"
+        class="min-h-8 px-3 rounded-sm font-label text-label-sm cursor-pointer transition-colors {% if view_mode == 'sandbox' %}bg-warning-container text-on-warning-container shadow-sm{% else %}text-light-on-surface-variant hover:text-light-on-surface{% endif %}">
+        Agenda de Testes (Simulador)
+      </button>
+      <button
+        type="button"
+        onclick="reloadAppointmentsPanel({ mode: 'all', status: '{{ status_filter }}' })"
+        class="min-h-8 px-3 rounded-sm font-label text-label-sm cursor-pointer transition-colors {% if view_mode == 'all' %}bg-light-surface-container-lowest text-light-on-surface shadow-sm{% else %}text-light-on-surface-variant hover:text-light-on-surface{% endif %}">
+        Todos
+      </button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar agendamentos por status">
+      {% set st_options = [
+        ("all", "Todos"),
+        ("pending_confirmation", "Pendentes"),
+        ("confirmed", "Confirmados"),
+        ("confirmed_by_patient", "Presença OK"),
+        ("reschedule_requested", "Remarcação"),
+        ("cancelled_by_patient", "Cancelados")
+      ] %}
+      {% for st_val, st_label in st_options %}
+      <button
+        type="button"
+        onclick="reloadAppointmentsPanel({ mode: '{{ view_mode }}', status: '{{ st_val }}' })"
+        class="min-h-8 px-2.5 rounded-md font-label text-label-sm border cursor-pointer transition-colors {% if status_filter == st_val %}bg-light-primary text-light-on-primary border-light-primary{% else %}bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container{% endif %}">
+        {{ st_label }}
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Controles da Agenda de Testes (Simulador) -->
+  {% if view_mode in ["sandbox", "all"] %}
+  <details class="rounded-xl bg-light-surface-container-lowest border border-warning/40 p-gutter-lg space-y-gutter-md" {% if view_mode == "sandbox" %}open{% endif %}>
+    <summary class="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="font-title text-title-md text-light-on-surface">Gerenciar Agenda de Testes (Isolada do Simulador /chat)</h2>
+        <p class="font-body text-body-sm text-light-on-surface-variant">
+          Crie bloqueios simulados para testar conflitos de horário no Simulador sem afetar sua agenda real do Google Calendar.
+        </p>
+      </div>
+      <span class="px-2.5 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-[11px]">
+        Sandbox Isolado
+      </span>
+    </summary>
+
+    <div class="pt-gutter-md border-t border-light-outline-variant flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md">
+      <form
+        hx-post="/dashboard/appointments/test-block"
+        hx-target="#appointments-panel-container"
+        hx-swap="innerHTML"
+        hx-include="#global-filters, #appointments-filter-state"
+        hx-indicator="#appointments-loading"
+        class="flex flex-wrap items-end gap-gutter-sm flex-1">
+        <div>
+          <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Clínica</label>
+          <select
+            name="clinic_slug"
+            class="min-h-9 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface text-body-sm px-2.5">
+            {% for cl in available_clinics %}
+            <option value="{{ cl.slug }}" {% if cl.slug == default_test_slug %}selected{% endif %}>{{ cl.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Início (Data e Hora)</label>
+          <input
+            type="datetime-local"
+            name="starts_at_local"
+            value="{{ default_test_datetime }}"
+            required
+            class="min-h-9 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface text-body-sm px-2.5">
+        </div>
+        <div>
+          <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Duração (min)</label>
+          <input
+            type="number"
+            name="duration_minutes"
+            min="15"
+            max="240"
+            value="60"
+            class="w-24 min-h-9 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface text-body-sm px-2.5">
+        </div>
+        <div class="flex-1 min-w-[160px]">
+          <label class="block font-label text-label-sm text-light-on-surface-variant mb-1">Descrição do bloqueio</label>
+          <input
+            type="text"
+            name="service_name"
+            value="Bloqueio de Teste (Simulado)"
+            class="w-full min-h-9 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface text-body-sm px-2.5">
+        </div>
+        <button
+          type="submit"
+          class="min-h-9 px-gutter-md rounded-md bg-light-secondary-container hover:bg-light-primary hover:text-light-on-primary text-light-on-secondary-container font-label text-label-sm border border-light-primary/25 cursor-pointer transition-colors">
+          + Bloquear Horário Teste
+        </button>
+      </form>
+
+      <button
+        type="button"
+        hx-post="/dashboard/appointments/test-clear"
+        hx-target="#appointments-panel-container"
+        hx-swap="innerHTML"
+        hx-include="#global-filters, #appointments-filter-state"
+        hx-indicator="#appointments-loading"
+        class="min-h-9 px-gutter-md rounded-md bg-light-error-container hover:bg-light-error hover:text-light-on-error text-light-on-error-container font-label text-label-sm border border-light-error/25 cursor-pointer transition-colors shrink-0">
+        Limpar Agenda de Testes
+      </button>
+    </div>
+  </details>
+  {% endif %}
+
+  <!-- Lista de Agendamentos -->
+  <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+    {% if appointments %}
+    <div class="divide-y divide-light-outline-variant">
+      {% for item in appointments %}
+      <article class="p-gutter-lg flex flex-col lg:flex-row lg:items-center justify-between gap-gutter-md hover:bg-light-surface-container-low/50 transition-colors">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-sm font-mono text-mono-sm font-semibold bg-light-surface-container text-light-on-surface border border-light-outline-variant">
+              {{ item.date_str }} · {{ item.time_str }} ({{ item.duration_minutes }} min)
+            </span>
+
+            {% if item.status == "pending_confirmation" %}
+            <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container border border-warning/25 font-label text-[11px]">
+              Aguardando Confirmação
+            </span>
+            {% elif item.status == "confirmed" %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container border border-light-primary/20 font-label text-[11px]">
+              Confirmado na Agenda
+            </span>
+            {% elif item.status == "confirmed_by_patient" %}
+            <span class="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container border border-info/25 font-label text-[11px]">
+              Presença Confirmada
+            </span>
+            {% elif item.status == "reschedule_requested" %}
+            <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container border border-warning/25 font-label text-[11px]">
+              Remarcação Solicitada
+            </span>
+            {% elif item.status in ["cancelled_by_patient", "cancelled_by_clinic", "rejected"] %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-[11px]">
+              {{ item.status_label }}
+            </span>
+            {% else %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-label text-[11px]">
+              {{ item.status_label }}
+            </span>
+            {% endif %}
+
+            {% if item.is_sandbox %}
+            <span class="px-2 py-0.5 rounded-sm bg-warning-container/70 text-on-warning-container font-label text-[11px]">
+              Teste Simulador
+            </span>
+            {% elif item.source == "manual_calendar" %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant font-label text-[11px]">
+              Agenda Manual (Google)
+            </span>
+            {% else %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-primary border border-light-outline-variant font-label text-[11px]">
+              Via Bot WhatsApp
+            </span>
+            {% endif %}
+          </div>
+
+          <p class="font-title text-title-md text-light-on-surface">
+            {{ item.patient_name or "Paciente não informado" }}
+            <span class="font-body text-body-sm text-light-on-surface-variant font-normal">
+              · {{ item.service_name }}
+            </span>
+          </p>
+
+          <p class="font-body text-body-sm text-light-on-surface-variant flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Clínica: <strong class="text-light-on-surface">{{ item.clinic_name }}</strong></span>
+            <span>WhatsApp: <code class="font-mono text-mono-sm text-light-on-surface">{{ item.patient_phone }}</code></span>
+            <span>Provedor: <code class="font-mono text-[11px] text-light-outline">{{ item.calendar_provider }}</code></span>
+            {% if item.rescheduled_from_id %}
+            <span class="text-warning font-semibold">Remarcação do #{{ item.rescheduled_from_id }}</span>
+            {% endif %}
+          </p>
+
+          {% if item.reminders %}
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {% for rem in item.reminders %}
+            <span class="px-2 py-0.5 rounded-sm text-[11px] font-mono border {% if rem.status in ['sent', 'delivered', 'read'] %}bg-light-secondary-container/70 border-light-primary/25 text-light-on-secondary-container{% elif rem.status == 'failed' %}bg-light-error-container border-light-error/25 text-light-on-error-container{% elif rem.status == 'skipped' %}bg-light-surface-container border-light-outline-variant text-light-outline{% else %}bg-light-surface-container-low border-light-outline-variant text-light-on-surface-variant{% endif %}">
+              Lembrete {{ rem.reminder_type }}: {{ rem.status }}{% if rem.patient_response %} (resp: {{ rem.patient_response }}){% endif %}
+            </span>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          {% if item.status in ["pending_confirmation", "reschedule_requested"] %}
+          <button
+            type="button"
+            hx-post="/dashboard/appointments/{{ item.id }}/confirm"
+            hx-target="#appointments-panel-container"
+            hx-swap="innerHTML"
+            hx-include="#global-filters, #appointments-filter-state"
+            hx-indicator="#appointments-loading"
+            class="inline-flex items-center gap-1.5 min-h-10 px-gutter-md rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg cursor-pointer transition-colors">
+            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">check</span>
+            <span>Confirmar{% if not item.is_sandbox %} e Avisar Cliente{% endif %}</span>
+          </button>
+          <button
+            type="button"
+            hx-post="/dashboard/appointments/{{ item.id }}/reject"
+            hx-target="#appointments-panel-container"
+            hx-swap="innerHTML"
+            hx-include="#global-filters, #appointments-filter-state"
+            hx-indicator="#appointments-loading"
+            class="min-h-10 px-gutter-md rounded-md bg-light-error-container hover:bg-light-error hover:text-light-on-error text-light-on-error-container font-label text-label-sm border border-light-error/25 cursor-pointer transition-colors">
+            Recusar
+          </button>
+          {% elif item.status in ["confirmed", "confirmed_by_patient"] %}
+          <button
+            type="button"
+            hx-post="/dashboard/appointments/{{ item.id }}/cancel"
+            hx-target="#appointments-panel-container"
+            hx-swap="innerHTML"
+            hx-include="#global-filters, #appointments-filter-state"
+            hx-indicator="#appointments-loading"
+            class="min-h-9 px-gutter-md rounded-md bg-light-surface-container-low hover:bg-light-error-container text-light-on-surface-variant hover:text-light-on-error-container font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
+            Cancelar Consulta
+          </button>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-8 text-center space-y-2">
+      <div class="w-10 h-10 rounded-full bg-light-surface-container text-light-on-surface-variant flex items-center justify-center mx-auto">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">calendar_month</span>
+      </div>
+      <h3 class="font-title text-title-md text-light-on-surface">Nenhum agendamento encontrado neste filtro</h3>
+      <p class="font-body text-body-sm text-light-on-surface-variant max-w-md mx-auto">
+        {% if view_mode == "sandbox" %}
+        Simule um agendamento no Simulador Sandbox ou crie um bloqueio de teste acima para validar horários livres.
+        {% else %}
+        Quando um paciente escolher um horário pelo WhatsApp ou houver eventos sincronizados da agenda, eles aparecerão aqui.
+        {% endif %}
+      </p>
+    </div>
+    {% endif %}
+  </section>
+</div>

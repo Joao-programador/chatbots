@@ -41,28 +41,34 @@
 
 ```text
 Chatbots/
-├── .planning/
-│   ├── PROJECT.md                        # Este guia mestre de contexto
-│   ├── ROADMAP.md                        # Histórico (Fases 1–14 concluídas, 15–18 futuras)
-│   └── STATE.md                          # Estado vivo atual e backlog priorizado
-├── GEMINI.md                             # Auto-orientação para novas conversas no workspace
+│   ├── .planning/
+│   │   ├── PROJECT.md                        # Este guia mestre de contexto
+│   │   ├── ROADMAP.md                        # Histórico (Fases 1–15 concluídas, 16–18 futuras)
+│   │   └── STATE.md                          # Estado vivo atual e backlog priorizado
+│   ├── GEMINI.md                             # Auto-orientação para novas conversas no workspace
 ├── app/
 │   ├── auth.py                           # Autenticação scrypt, sessões DB, cookies HttpOnly, CSRF e RBAC
-│   ├── main.py                           # Servidor FastAPI, rotas HTMX protegidas, CRUD clínicas, webhooks assinados e guia
+│   ├── main.py                           # Servidor FastAPI, rotas HTMX protegidas, CRUD clínicas, agendamentos, webhooks e guia
 │   ├── config.py                         # Settings (pydantic-settings) lendo .env e env vars
 │   ├── bot/
-│   │   ├── clinic_config.py              # Validador Pydantic de clínicas e loader YAML/DB
+│   │   ├── clinic_config.py              # Validador Pydantic de clínicas, grade semanal e loader YAML/DB
 │   │   ├── guardrails.py                 # Travas determinísticas (NFKC/zero-width, preços, bloqueio médico)
 │   │   ├── handoff.py                    # Gatilhos de transbordo e comando #reativar
-│   │   ├── orchestrator.py               # Pipeline principal (idempotência, rate limit, DB, LLM, áudio, leads)
+│   │   ├── orchestrator.py               # Pipeline principal (idempotência, lembretes, agenda real, LLM, áudio, leads)
 │   │   ├── parser.py                     # Parse JSON e SAFE_FALLBACK_REPLY
-│   │   ├── prompt_builder.py             # Prompt dinâmico com catálogo em tempo real, additional_details e LGPD
+│   │   ├── prompt_builder.py             # Prompt dinâmico com catálogo, horários livres reais, additional_details e LGPD
 │   │   ├── rate_limiter.py               # Janela deslizante em memória (thread-safe e com eviction)
-│   │   └── schemas.py                    # Contratos Pydantic (BotResponse, LeadFields)
+│   │   └── schemas.py                    # Contratos Pydantic (BotResponse, BookingRequest, LeadFields)
+│   ├── calendar/
+│   │   ├── base.py                       # Interface CalendarProvider, BusyInterval, CalendarEvent e SlotOption
+│   │   ├── factory.py                    # Seleção Google Calendar vs Interna vs Agenda de Testes (/chat)
+│   │   ├── google_provider.py            # GoogleCalendarProvider (REST v3 + Service Account via google-auth/httpx)
+│   │   ├── internal_provider.py          # InternalCalendarProvider (banco + Agenda de Testes isolada)
+│   │   └── slot_engine.py                # Motor de slots livres, duração por serviço e parser de eventos manuais
 │   ├── db/
 │   │   ├── database.py                   # Engine SQLite/PostgreSQL com SSL prod e migrações aditivas
-│   │   ├── models.py                     # Conversation, Message, Lead, Clinic, User, UserSession, NotificationLog
-│   │   └── repository.py                 # Persistência com TenantScope, dual-write clinic_id, idempotência, logs e LGPD
+│   │   ├── models.py                     # Conversation, Message, Lead, Clinic, User, UserSession, NotificationLog, Appointment, AppointmentReminder
+│   │   └── repository.py                 # Persistência com TenantScope, agendamentos, lembretes, idempotência e LGPD
 │   ├── llm/
 │   │   ├── base.py                       # LLMProvider, MockLLMProvider e LLMProviderError
 │   │   ├── factory.py                    # Seleção gemini / mock
@@ -70,7 +76,9 @@ Chatbots/
 │   ├── services/
 │   │   ├── export_service.py             # Exportação CSV (UTF-8 BOM + anti-formula injection)
 │   │   ├── guide_service.py              # Central de Conhecimento: whitelist docs, Markdown XSS-safe, regras e timeline 1–18
-│   │   └── lead_service.py               # Qualificação de leads, mascaramento LGPD, alertas ativos Meta e fallback 131047
+│   │   ├── lead_service.py               # Qualificação de leads, mascaramento LGPD, alertas ativos Meta e fallback 131047
+│   │   ├── reminder_service.py           # Sincronização de eventos manuais Google e disparo idempotente 24h/2h
+│   │   └── scheduling_service.py         # Pré-agendamentos, botão Confirmar, remarcação e confirmação WhatsApp
 │   ├── whatsapp/
 │   │   ├── base.py                       # WhatsAppGateway (texto/template), sanitize_template_parameter e SendMessageResult
 │   │   ├── debouncer.py                  # MessageDebouncer assíncrono não-bloqueante por clínica + telefone
@@ -80,9 +88,9 @@ Chatbots/
 │   │   ├── meta_parser.py                # parse_meta_webhook, extract_meta_statuses, verify_meta_signature (fail-closed)
 │   │   └── parser.py                     # ParsedWebhookMessage e parse_evolution_webhook
 │   └── templates/
-│       ├── index.html                    # Painel 4 Abas com role-aware UI, CSRF HTMX e SRI
+│       ├── index.html                    # Painel 5 Abas com role-aware UI, CSRF HTMX e SRI
 │       ├── login.html                    # Tela de autenticação com CSRF pré-login
-│       └── partials/                     # overview, conversations_list, conversation_detail, leads_table, clinics_manager, users_manager, clinic_form, guide_hub...
+│       └── partials/                     # overview, appointments_panel, conversations_list, conversation_detail, leads_table, clinics_manager, users_manager, clinic_form, guide_hub...
 ├── clients/
 │   └── clinica_exemplo.yaml              # Seed inicial da Clínica Sorriso & Estética
 ├── docs/
@@ -105,9 +113,10 @@ Chatbots/
 | Método | Rota | Finalidade |
 | :--- | :--- | :--- |
 | `GET / POST` | `/login`, `/logout` | Autenticação em cookie `HttpOnly` (`scrypt` + sessões DB + CSRF pré-login e logout) |
-| `GET` | `/` | Dashboard operacional HTMX/Tailwind autenticado (4 abas p/ admin; 3 abas escopadas p/ operador) |
+| `GET` | `/` | Dashboard operacional HTMX/Tailwind autenticado (5 abas p/ admin; 4 abas escopadas p/ operador) |
 | `GET` | `/health` | Healthcheck (`{"status": "ok"}` mínimo em produção; metadados em desenvolvimento) |
 | `GET` | `/dashboard/overview` | Parcial HTMX com infraestrutura ao vivo e KPIs filtráveis por `TenantScope` |
+| `GET / POST` | `/dashboard/appointments*` | Fila de pré-agendamentos, confirmação com envio WhatsApp, Agenda de Testes e sync Google |
 | `GET / POST` | `/dashboard/conversations*` | Fila, detalhes, reativação e Zerar Memória da IA (com `TenantScope` e CSRF) |
 | `GET / POST` | `/dashboard/clinics*` | CRUD completo de clínicas no banco (`agency_admin` + CSRF) |
 | `GET / POST` | `/admin/users*` | Criação e ativação/bloqueio de operadores de clínica e administradores (`agency_admin` + CSRF) |
@@ -118,7 +127,8 @@ Chatbots/
 | `GET` | `/metrics`, `/api/metrics` | Métricas consolidadas escopadas por papel em JSON |
 | `GET / POST` | `/webhook/meta` | Verificação `hub.challenge` e recebimento oficial da Meta (`X-Hub-Signature-256` obrigatório) |
 | `GET` | `/admin/meta-debug` | Diagnóstico mascarado em memória dos últimos 25 eventos Meta (`X-Admin-Token` ou `agency_admin`) |
-| `POST` | `/admin/lgpd-cleanup` | Purge LGPD de conversas/leads antigos (`X-Admin-Token` ou `agency_admin` + CSRF) |
+| `POST` | `/admin/reminders/run` | Sincronização de agenda e disparo de lembretes 24h/2h (`X-Admin-Token` ou `agency_admin` + CSRF) |
+| `POST` | `/admin/lgpd-cleanup` | Purge LGPD de conversas/leads/agendamentos antigos (`X-Admin-Token` ou `agency_admin` + CSRF) |
 | `POST` | `/webhook/evolution` | Webhook alternativo da Evolution API v2 (`X-Webhook-Secret`, desabilitado em modo Meta) |
 | `POST` | `/admin/init-evolution-schema` | Criação auxiliar de schema `evolution` no PostgreSQL (`agency_admin` + CSRF) |
 

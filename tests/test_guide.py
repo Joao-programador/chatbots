@@ -135,7 +135,7 @@ def test_roadmap_timeline_covers_phases_1_to_18():
     assert [p["number"] for p in phases] == list(range(1, 19))
 
     for p in phases:
-        if p["number"] <= 14:
+        if p["number"] <= 15:
             assert p["status"] == "done"
         else:
             assert p["status"] == "upcoming"
