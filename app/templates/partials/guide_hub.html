@@ -1,18 +1,18 @@
-<div class="space-y-5">
+<div class="space-y-gutter-xl">
   <!-- Cabecalho & Barra de Progresso do Projeto -->
-  <section aria-label="Resumo da Central de Conhecimento" class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-4">
-    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-      <div class="space-y-1">
+  <section aria-label="Resumo da Central de Conhecimento" class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-lg">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+      <div class="space-y-1.5">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 text-[11px] font-semibold">
+          <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-[11px]">
             Modo /gsd-python-workflow
           </span>
-          <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800 text-[11px] font-semibold">
-            Fase 14 Concluída • Central no Admin
+          <span class="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-[11px]">
+            Fase 14 Concluída · Central no Admin
           </span>
         </div>
-        <h2 class="text-lg md:text-xl font-bold text-white">Central de Conhecimento, Regras &amp; Roadmap da Agência</h2>
-        <p class="text-xs text-slate-300 max-w-3xl">
+        <h2 class="font-headline text-headline-lg text-light-on-surface">Central de Conhecimento, Regras &amp; Roadmap da Agência</h2>
+        <p class="font-body text-body-sm text-light-on-surface-variant max-w-3xl">
           Todos os arquivos do projeto, guardrails reais extraídos do código, lições de produção e o caminho completo fase a fase até operar com dezenas de clínicas.
         </p>
       </div>
@@ -24,62 +24,63 @@
           hx-target="#guide-hub-container"
           hx-swap="innerHTML"
           hx-indicator="#guide-refresh-loading"
-          class="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-          Recarregar do Disco
+          class="inline-flex items-center gap-1.5 min-h-10 px-gutter-md py-2 rounded-md bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-lg border border-light-outline-variant cursor-pointer transition-colors">
+          <span class="material-symbols-outlined text-[17px]" aria-hidden="true">refresh</span>
+          <span>Recarregar do Disco</span>
         </button>
-        <span id="guide-refresh-loading" class="htmx-indicator text-xs text-emerald-300 font-medium">Atualizando...</span>
+        <span id="guide-refresh-loading" class="htmx-indicator font-label text-label-sm text-light-primary">Atualizando...</span>
       </div>
     </div>
 
-    <!-- KPIs de Visao Rapida -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
-        <p class="text-[11px] font-medium text-slate-400">Fases Concluídas</p>
-        <p class="text-xl font-bold text-emerald-300 mt-0.5">
-          {{ timeline.summary.completed }} <span class="text-xs font-normal text-slate-400">de {{ timeline.summary.total }}</span>
+    <!-- Faixa Enxuta de 4 KPIs -->
+    <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-light-outline-variant">
+      <div class="p-gutter-md space-y-0.5">
+        <p class="font-label text-label-sm text-light-on-surface-variant">Fases Concluídas</p>
+        <p class="font-headline text-headline-lg text-light-primary tabular-nums">
+          {{ timeline.summary.completed }} <span class="font-body text-body-sm text-light-on-surface-variant">de {{ timeline.summary.total }}</span>
         </p>
-        <p class="text-[11px] text-slate-400 mt-1">{{ timeline.summary.upcoming }} fases futuras mapeadas</p>
+        <p class="text-[11px] text-light-outline">{{ timeline.summary.upcoming }} fases futuras mapeadas</p>
       </div>
 
-      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
-        <p class="text-[11px] font-medium text-slate-400">Clínicas no Banco</p>
-        <p class="text-xl font-bold text-white mt-0.5">{{ total_clinics }}</p>
-        <p class="text-[11px] text-slate-400 mt-1">{{ active_clinics }} ativa(s) para WhatsApp/Sandbox</p>
+      <div class="p-gutter-md space-y-0.5">
+        <p class="font-label text-label-sm text-light-on-surface-variant">Clínicas no Banco</p>
+        <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">{{ total_clinics }}</p>
+        <p class="text-[11px] text-light-outline">{{ active_clinics }} ativa(s) para WhatsApp/Sandbox</p>
       </div>
 
-      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
-        <p class="text-[11px] font-medium text-slate-400">Documentos Indexados</p>
-        <p class="text-xl font-bold text-sky-200 mt-0.5">{{ docs | length }}</p>
-        <p class="text-[11px] text-slate-400 mt-1">Leitura segura sem segredos (.env bloqueado)</p>
+      <div class="p-gutter-md space-y-0.5">
+        <p class="font-label text-label-sm text-light-on-surface-variant">Documentos Indexados</p>
+        <p class="font-headline text-headline-lg text-on-info-container tabular-nums">{{ docs | length }}</p>
+        <p class="text-[11px] text-light-outline">Leitura segura sem segredos (.env bloqueado)</p>
       </div>
 
-      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
-        <p class="text-[11px] font-medium text-slate-400">Motor Ativo</p>
-        <p class="text-sm font-bold text-white mt-1 truncate">{{ rules.runtime_config.gemini_model }}</p>
-        <p class="text-[11px] text-slate-400 mt-1 truncate">{{ runtime.whatsapp_provider }} • {{ runtime.database_label }}</p>
+      <div class="p-gutter-md space-y-0.5">
+        <p class="font-label text-label-sm text-light-on-surface-variant">Motor Ativo</p>
+        <p class="font-mono text-mono-sm font-semibold text-light-on-surface mt-1 truncate">{{ rules.runtime_config.gemini_model }}</p>
+        <p class="text-[11px] text-light-outline truncate">{{ runtime.whatsapp_provider }} · {{ runtime.database_label }}</p>
       </div>
     </div>
 
     <!-- Barra de Progresso Geral -->
     <div class="space-y-1.5">
-      <div class="flex items-center justify-between text-xs">
-        <span class="text-slate-300 font-medium">Maturidade da Plataforma até Escala Multi-Clientes</span>
-        <span class="font-mono text-emerald-300 font-semibold">{{ timeline.summary.progress_percent }}% ({{ timeline.summary.completed }} concluídas de {{ timeline.summary.total }})</span>
+      <div class="flex items-center justify-between text-body-sm">
+        <span class="font-label text-label-lg text-light-on-surface-variant">Maturidade da Plataforma até Escala Multi-Clientes</span>
+        <span class="font-mono text-mono-sm text-light-primary font-semibold">{{ timeline.summary.progress_percent }}% ({{ timeline.summary.completed }} concluídas de {{ timeline.summary.total }})</span>
       </div>
-      <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800" role="progressbar" aria-valuenow="{{ timeline.summary.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
-        <div class="h-full bg-gradient-to-r from-emerald-500 to-sky-400 rounded-full transition-all" style="width: {{ timeline.summary.progress_percent }}%"></div>
+      <div class="w-full h-2.5 bg-light-surface-container rounded-full overflow-hidden border border-light-outline-variant" role="progressbar" aria-valuenow="{{ timeline.summary.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
+        <div class="h-full bg-light-primary rounded-full transition-all" style="width: {{ timeline.summary.progress_percent }}%"></div>
       </div>
     </div>
 
     <!-- Navegacao das 4 Subsecoes -->
-    <div role="tablist" aria-label="Subseções do Guia" class="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+    <div role="tablist" aria-label="Subseções do Guia" class="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs rounded-md bg-light-surface-container border border-light-outline-variant">
       <button
         id="guide-subbtn-overview"
         type="button"
         role="tab"
         aria-selected="true"
         onclick="switchGuideSection('overview')"
-        class="guide-sub-btn min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 text-white cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="guide-sub-btn min-h-9 px-gutter-md rounded-sm bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-lg cursor-pointer transition-colors">
         Visão &amp; Regras ao Vivo
       </button>
       <button
@@ -88,7 +89,7 @@
         role="tab"
         aria-selected="false"
         onclick="switchGuideSection('timeline')"
-        class="guide-sub-btn min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="guide-sub-btn min-h-9 px-gutter-md rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg cursor-pointer transition-colors">
         Linha do Tempo (Fases 1–18)
       </button>
       <button
@@ -97,7 +98,7 @@
         role="tab"
         aria-selected="false"
         onclick="switchGuideSection('docs')"
-        class="guide-sub-btn min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="guide-sub-btn min-h-9 px-gutter-md rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg cursor-pointer transition-colors">
         Arquivos do Projeto ({{ docs | length }})
       </button>
       <button
@@ -106,68 +107,72 @@
         role="tab"
         aria-selected="false"
         onclick="switchGuideSection('playbook')"
-        class="guide-sub-btn min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="guide-sub-btn min-h-9 px-gutter-md rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg cursor-pointer transition-colors">
         Playbook de Onboarding
       </button>
     </div>
   </section>
 
   <!-- SUBSECAO 1: Visao & Regras ao Vivo -->
-  <div id="guide-sec-overview" class="guide-section space-y-5">
+  <div id="guide-sec-overview" class="guide-section space-y-gutter-xl">
     <!-- Pipeline de 9 Etapas -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-      <div>
-        <h3 class="text-sm md:text-base font-semibold text-white">Como uma Mensagem do WhatsApp é Processada (Fluxo Real)</h3>
-        <p class="text-xs text-slate-400 mt-0.5">Ordem exata executada entre o webhook da Meta, os guardrails em Python, o Gemini e o banco Supabase.</p>
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+      <div class="px-gutter-xl py-gutter-lg border-b border-light-outline-variant">
+        <h3 class="font-headline text-headline-md text-light-on-surface">Como uma Mensagem do WhatsApp é Processada (Fluxo Real)</h3>
+        <p class="font-body text-body-sm text-light-on-surface-variant mt-0.5">
+          Ordem exata executada entre o webhook da Meta, os guardrails em Python, o Gemini e o banco Supabase.
+        </p>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div class="p-gutter-lg grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
         {% for item in rules.pipeline_steps %}
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-1">
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-1.5">
           <div class="flex items-center gap-2">
-            <span class="w-6 h-6 inline-flex items-center justify-center rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 text-xs font-bold shrink-0">
+            <span class="w-6 h-6 inline-flex items-center justify-center rounded-full bg-light-secondary-container text-light-on-secondary-container font-mono text-mono-sm font-bold shrink-0">
               {{ item.step }}
             </span>
-            <h4 class="text-xs font-semibold text-white">{{ item.title }}</h4>
+            <h4 class="font-title text-title-md text-light-on-surface">{{ item.title }}</h4>
           </div>
-          <p class="text-xs text-slate-300 leading-relaxed pl-8">{{ item.detail }}</p>
+          <p class="font-body text-body-sm text-light-on-surface-variant leading-relaxed pl-8">{{ item.detail }}</p>
         </div>
         {% endfor %}
       </div>
     </section>
 
     <!-- Regras & Guardrails Extraidos ao Vivo do Codigo -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-gutter-sm border-b border-light-outline-variant">
         <div>
-          <h3 class="text-sm md:text-base font-semibold text-white">Regras de Negócio &amp; Guardrails Ativos no Código</h3>
-          <p class="text-xs text-slate-400">Lidos dinamicamente de <code class="text-slate-200">guardrails.py</code>, <code class="text-slate-200">handoff.py</code> e <code class="text-slate-200">orchestrator.py</code>. Clique para expandir todos os termos.</p>
+          <h3 class="font-headline text-headline-md text-light-on-surface">Regras de Negócio &amp; Guardrails Ativos no Código</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">
+            Lidos dinamicamente de <code class="font-mono text-light-primary">guardrails.py</code>, <code class="font-mono text-light-primary">handoff.py</code> e <code class="font-mono text-light-primary">orchestrator.py</code>. Clique para expandir.
+          </p>
         </div>
-        <span class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 shrink-0">
-          Histórico LLM: {{ rules.runtime_config.max_history_messages }} msgs • Debounce: {{ rules.runtime_config.debounce_seconds }}s • {{ rules.runtime_config.rate_limit_rule }}
+        <span class="font-mono text-mono-sm px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant shrink-0">
+          Histórico LLM: {{ rules.runtime_config.max_history_messages }} msgs · Debounce: {{ rules.runtime_config.debounce_seconds }}s · {{ rules.runtime_config.rate_limit_rule }}
         </span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
         {% for grp in rules.guardrail_groups %}
-        <details class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 group">
-          <summary class="cursor-pointer list-none flex items-start justify-between gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 rounded">
+        <details class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md group">
+          <summary class="cursor-pointer list-none flex items-start justify-between gap-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
             <div class="space-y-1 min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <h4 class="text-xs font-semibold text-white">{{ grp.title }}</h4>
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if grp.tone == 'rose' %}bg-rose-950 text-rose-200 border border-rose-800{% elif grp.tone == 'amber' %}bg-amber-950 text-amber-200 border border-amber-800{% elif grp.tone == 'sky' %}bg-sky-950 text-sky-200 border border-sky-800{% else %}bg-emerald-950 text-emerald-300 border border-emerald-800{% endif %}">
+                <h4 class="font-title text-title-md text-light-on-surface">{{ grp.title }}</h4>
+                <span class="px-2 py-0.5 rounded-sm font-label text-[11px] {% if grp.tone == 'rose' %}bg-light-error-container text-light-on-error-container{% elif grp.tone == 'amber' %}bg-warning-container text-on-warning-container{% elif grp.tone == 'sky' %}bg-info-container text-on-info-container{% else %}bg-light-secondary-container text-light-on-secondary-container{% endif %}">
                   {{ grp.badge }}
                 </span>
               </div>
-              <p class="text-xs text-slate-400">{{ grp.summary }}</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant">{{ grp.summary }}</p>
             </div>
-            <span class="text-xs text-slate-400 group-open:rotate-180 transition-transform shrink-0 mt-0.5">&#9662;</span>
+            <span class="text-body-sm text-light-on-surface-variant group-open:rotate-180 transition-transform shrink-0 mt-0.5">&#9662;</span>
           </summary>
 
-          <div class="mt-3 pt-2.5 border-t border-slate-800/80 space-y-2">
-            <p class="text-[11px] font-mono text-slate-400">Origem: {{ grp.source_file }}</p>
+          <div class="mt-gutter-md pt-gutter-sm border-t border-light-outline-variant space-y-2">
+            <p class="font-mono text-[11px] text-light-outline">Origem: {{ grp.source_file }}</p>
             <div class="flex flex-wrap gap-1.5">
               {% for term in grp["items"] %}
-              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-200">{{ term }}</span>
+              <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-[11px] text-light-on-surface">{{ term }}</span>
               {% endfor %}
             </div>
           </div>
@@ -177,31 +182,31 @@
     </section>
 
     <!-- Variaveis de Ambiente (Seguras) & Catalogo de Rotas -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <section class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold text-white">Status das Variáveis de Ambiente (Sigilo Preservado)</h3>
-          <p class="text-xs text-slate-400">Segredos reais nunca são exibidos aqui — apenas se a variável está configurada.</p>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      <section class="lg:col-span-6 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+        <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant">
+          <h3 class="font-headline text-headline-md text-light-on-surface">Status das Variáveis de Ambiente (Sigilo Preservado)</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">Segredos reais nunca são exibidos aqui — apenas se a variável está configurada.</p>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="border-b border-slate-800 text-slate-300">
-                <th class="py-2 pr-3">Variável</th>
-                <th class="py-2 px-2">Status</th>
-                <th class="py-2 pl-2">Finalidade</th>
+          <table class="w-full text-left border-collapse text-body-sm">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Variável</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Status</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Finalidade</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y divide-light-outline-variant">
               {% for env in rules.env_vars_status %}
-              <tr class="border-b border-slate-800/60 last:border-b-0">
-                <td class="py-2 pr-3 font-mono text-[11px] text-white whitespace-nowrap">{{ env.name }}</td>
-                <td class="py-2 px-2 whitespace-nowrap">
-                  <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if env.configured %}bg-emerald-950 text-emerald-300 border border-emerald-800{% else %}bg-amber-950 text-amber-200 border border-amber-800{% endif %}">
+              <tr>
+                <td class="px-gutter-md py-gutter-sm font-mono text-[11px] text-light-on-surface whitespace-nowrap">{{ env.name }}</td>
+                <td class="px-gutter-md py-gutter-sm whitespace-nowrap">
+                  <span class="px-2 py-0.5 rounded-sm text-[11px] font-label {% if env.configured %}bg-light-secondary-container text-light-on-secondary-container{% else %}bg-warning-container text-on-warning-container{% endif %}">
                     {{ env.safe_preview }}
                   </span>
                 </td>
-                <td class="py-2 pl-2 text-slate-300">{{ env.purpose }}</td>
+                <td class="px-gutter-md py-gutter-sm text-light-on-surface-variant">{{ env.purpose }}</td>
               </tr>
               {% endfor %}
             </tbody>
@@ -209,28 +214,28 @@
         </div>
       </section>
 
-      <section class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold text-white">Rotas HTTP da Aplicação</h3>
-          <p class="text-xs text-slate-400">Endpoints expostos em <code class="text-slate-200">app/main.py</code> para interface HTMX, webhooks e diagnóstico.</p>
+      <section class="lg:col-span-6 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+        <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant">
+          <h3 class="font-headline text-headline-md text-light-on-surface">Rotas HTTP da Aplicação</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">Endpoints expostos em <code class="font-mono text-light-primary">app/main.py</code> para interface HTMX, webhooks e diagnóstico.</p>
         </div>
         <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="border-b border-slate-800 text-slate-300">
-                <th class="py-2 pr-2">Método</th>
-                <th class="py-2 px-2">Rota</th>
-                <th class="py-2 pl-2">Função</th>
+          <table class="w-full text-left border-collapse text-body-sm">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant sticky top-0">
+              <tr>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Método</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Rota</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Função</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y divide-light-outline-variant">
               {% for rt in rules.routes_catalog %}
-              <tr class="border-b border-slate-800/60 last:border-b-0">
-                <td class="py-2 pr-2 font-mono text-[11px] text-sky-200 whitespace-nowrap">{{ rt.method }}</td>
-                <td class="py-2 px-2 font-mono text-[11px] text-white whitespace-nowrap">{{ rt.path }}</td>
-                <td class="py-2 pl-2 text-slate-300">
+              <tr>
+                <td class="px-gutter-md py-gutter-sm font-mono text-[11px] text-on-info-container whitespace-nowrap">{{ rt.method }}</td>
+                <td class="px-gutter-md py-gutter-sm font-mono text-[11px] text-light-on-surface whitespace-nowrap">{{ rt.path }}</td>
+                <td class="px-gutter-md py-gutter-sm text-light-on-surface-variant">
                   {{ rt.desc }}
-                  <span class="block text-[11px] text-slate-400">Proteção: {{ rt.auth }}</span>
+                  <span class="block text-[11px] text-light-outline">Proteção: {{ rt.auth }}</span>
                 </td>
               </tr>
               {% endfor %}
@@ -241,20 +246,20 @@
     </div>
 
     <!-- Licoes Operacionais & Troubleshooting -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
       <div>
-        <h3 class="text-sm md:text-base font-semibold text-white">Lições de Produção &amp; Guia Rápido de Erros (Meta, Supabase e Render)</h3>
-        <p class="text-xs text-slate-400">Problemas reais já resolvidos neste projeto para você não perder tempo se ocorrerem ao adicionar novos clientes.</p>
+        <h3 class="font-headline text-headline-md text-light-on-surface">Lições de Produção &amp; Guia Rápido de Erros (Meta, Supabase e Render)</h3>
+        <p class="font-body text-body-sm text-light-on-surface-variant">Problemas reais já resolvidos neste projeto para você não perder tempo se ocorrerem ao adicionar novos clientes.</p>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
         {% for card in rules.troubleshooting_cards %}
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
-          <span class="inline-block px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800 text-[11px] font-mono font-semibold">
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-1.5">
+          <span class="inline-block px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-mono text-[11px] font-semibold">
             {{ card.code }}
           </span>
-          <h4 class="text-xs font-semibold text-white">{{ card.title }}</h4>
-          <p class="text-xs text-slate-400"><strong class="text-slate-300">Causa:</strong> {{ card.cause }}</p>
-          <p class="text-xs text-emerald-300"><strong class="text-emerald-200">Solução:</strong> {{ card.fix }}</p>
+          <h4 class="font-title text-title-md text-light-on-surface">{{ card.title }}</h4>
+          <p class="font-body text-body-sm text-light-on-surface-variant"><strong class="text-light-on-surface">Causa:</strong> {{ card.cause }}</p>
+          <p class="font-body text-body-sm text-light-primary"><strong class="text-light-primary">Solução:</strong> {{ card.fix }}</p>
         </div>
         {% endfor %}
       </div>
@@ -262,12 +267,12 @@
   </div>
 
   <!-- SUBSECAO 2: Linha do Tempo Visual (Fases 1 a 18) -->
-  <div id="guide-sec-timeline" class="guide-section hidden space-y-5">
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-4">
+  <div id="guide-sec-timeline" class="guide-section hidden space-y-gutter-lg">
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-          <h3 class="text-sm md:text-base font-semibold text-white">Linha do Tempo Completa: Do Zero à Escala com Vários Clientes (Fases 1–18)</h3>
-          <p class="text-xs text-slate-400">Veja tudo o que já entregamos, o que está ativo hoje e cada módulo planejado até operar como SaaS multi-clientes completo.</p>
+          <h3 class="font-headline text-headline-md text-light-on-surface">Linha do Tempo Completa: Do Zero à Escala com Vários Clientes (Fases 1–18)</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">Veja tudo o que já entregamos, o que está ativo hoje e cada módulo planejado até operar como SaaS multi-clientes completo.</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -276,34 +281,34 @@
             id="timeline-search-input"
             oninput="filterTimelineSearch(this.value)"
             placeholder="Filtrar fase ou recurso..."
-            class="min-h-[38px] bg-slate-950 text-slate-100 placeholder:text-slate-400 text-xs rounded-lg px-3 py-1.5 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400">
+            class="min-h-9 bg-light-surface-container-low text-light-on-surface placeholder:text-light-outline text-body-sm rounded-md px-3 py-1.5 border border-light-outline-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
         </div>
       </div>
 
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar status das fases">
-        <button type="button" data-tl-status="all" onclick="filterTimelineStatus('all')" class="tl-filter-btn min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-700 text-white cursor-pointer">
+        <button type="button" data-tl-status="all" onclick="filterTimelineStatus('all')" class="tl-filter-btn min-h-9 px-gutter-md py-1 rounded-md font-label text-label-sm bg-light-primary text-light-on-primary cursor-pointer transition-colors">
           Todas ({{ timeline.summary.total }})
         </button>
-        <button type="button" data-tl-status="done" onclick="filterTimelineStatus('done')" class="tl-filter-btn min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800 cursor-pointer">
+        <button type="button" data-tl-status="done" onclick="filterTimelineStatus('done')" class="tl-filter-btn min-h-9 px-gutter-md py-1 rounded-md font-label text-label-sm bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container cursor-pointer transition-colors">
           Concluídas ({{ timeline.summary.completed }})
         </button>
-        <button type="button" data-tl-status="current" onclick="filterTimelineStatus('current')" class="tl-filter-btn min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-slate-950 text-sky-200 border border-slate-800 hover:bg-slate-800 cursor-pointer">
+        <button type="button" data-tl-status="current" onclick="filterTimelineStatus('current')" class="tl-filter-btn min-h-9 px-gutter-md py-1 rounded-md font-label text-label-sm bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container cursor-pointer transition-colors">
           Fase Atual ({{ timeline.summary.current }})
         </button>
-        <button type="button" data-tl-status="upcoming" onclick="filterTimelineStatus('upcoming')" class="tl-filter-btn min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-slate-950 text-amber-200 border border-slate-800 hover:bg-slate-800 cursor-pointer">
+        <button type="button" data-tl-status="upcoming" onclick="filterTimelineStatus('upcoming')" class="tl-filter-btn min-h-9 px-gutter-md py-1 rounded-md font-label text-label-sm bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container cursor-pointer transition-colors">
           O que Falta / Futuras ({{ timeline.summary.upcoming }})
         </button>
       </div>
 
-      <div class="space-y-6 pt-2">
+      <div class="space-y-gutter-xl pt-2">
         {% for era in timeline.eras %}
-        <div class="timeline-era space-y-3">
-          <div class="pb-2 border-b border-slate-800">
-            <h4 class="text-sm font-bold text-white">{{ era.title }}</h4>
-            <p class="text-xs text-slate-400">{{ era.subtitle }}</p>
+        <div class="timeline-era space-y-gutter-md">
+          <div class="pb-2 border-b border-light-outline-variant">
+            <h4 class="font-headline text-headline-md text-light-on-surface">{{ era.title }}</h4>
+            <p class="font-body text-body-sm text-light-on-surface-variant">{{ era.subtitle }}</p>
           </div>
 
-          <ol class="relative border-l-2 border-slate-800 ml-3 space-y-4">
+          <ol class="relative border-l-2 border-light-outline-variant ml-3 space-y-gutter-md">
             {% for phase in era.phases %}
             <li
               class="timeline-phase-item pl-6 relative"
@@ -312,47 +317,47 @@
               <!-- Marcador na trilha vertical -->
               <span
                 aria-hidden="true"
-                class="absolute -left-[9px] top-4 w-4 h-4 rounded-full border-2 {% if phase.status == 'done' %}bg-emerald-500 border-slate-950{% elif phase.status == 'current' %}bg-sky-400 border-slate-950 ring-4 ring-sky-500/30{% else %}bg-slate-800 border-amber-400{% endif %}"></span>
+                class="absolute -left-[9px] top-4 w-4 h-4 rounded-full border-2 {% if phase.status == 'done' %}bg-light-primary border-light-surface{% elif phase.status == 'current' %}bg-info border-light-surface ring-4 ring-info/25{% else %}bg-light-surface-container-lowest border-warning{% endif %}"></span>
 
-              <div class="bg-slate-950 border {% if phase.status == 'current' %}border-sky-600/80{% elif phase.status == 'upcoming' %}border-slate-800 hover:border-amber-700/60{% else %}border-slate-800{% endif %} rounded-xl p-4 space-y-2.5 transition-colors">
+              <div class="bg-light-surface-container-low border {% if phase.status == 'current' %}border-info{% else %}border-light-outline-variant{% endif %} rounded-xl p-gutter-lg space-y-2.5 transition-colors">
                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                   <div class="space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] font-mono font-bold text-white">
+                      <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-mono text-[11px] font-semibold text-light-on-surface">
                         Fase {{ phase.number }}
                       </span>
                       {% if phase.status == 'done' %}
-                      <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 text-[11px] font-semibold">
+                      <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-[11px]">
                         Concluída
                       </span>
                       {% elif phase.status == 'current' %}
-                      <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-700 text-[11px] font-semibold">
+                      <span class="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-[11px]">
                         Em andamento agora
                       </span>
                       {% else %}
-                      <span class="px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800 text-[11px] font-semibold">
+                      <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-[11px]">
                         {{ phase.priority }}
                       </span>
                       {% endif %}
                     </div>
-                    <h5 class="text-sm font-semibold text-white">{{ phase.title }}</h5>
-                    <p class="text-xs text-slate-300">{{ phase.summary }}</p>
+                    <h5 class="font-title text-title-md text-light-on-surface">{{ phase.title }}</h5>
+                    <p class="font-body text-body-sm text-light-on-surface-variant">{{ phase.summary }}</p>
                   </div>
                 </div>
 
-                <p class="text-xs text-emerald-300/95">
+                <p class="font-body text-body-sm text-light-primary">
                   <strong>Impacto no negócio:</strong> {{ phase.business_value }}
                 </p>
 
                 <details {% if phase.status != 'done' %}open{% endif %} class="pt-1">
-                  <summary class="cursor-pointer text-xs font-semibold text-slate-300 hover:text-white select-none">
+                  <summary class="cursor-pointer font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface select-none">
                     Ver entregáveis{% if phase.status == 'upcoming' %}, quando fazer e prompt GSD{% else %} e arquivos{% endif %}
                   </summary>
-                  <div class="mt-2.5 pt-2.5 border-t border-slate-800/80 space-y-2.5 text-xs">
+                  <div class="mt-2.5 pt-2.5 border-t border-light-outline-variant space-y-2.5 text-body-sm">
                     <ul class="space-y-1.5">
                       {% for item in phase.deliverables %}
-                      <li class="flex items-start gap-2 text-slate-200">
-                        <span class="mt-0.5 shrink-0 {% if phase.status == 'done' %}text-emerald-400{% elif phase.status == 'current' %}text-sky-300{% else %}text-amber-300{% endif %}">
+                      <li class="flex items-start gap-2 text-light-on-surface">
+                        <span class="mt-0.5 shrink-0 {% if phase.status == 'done' %}text-light-primary{% elif phase.status == 'current' %}text-info{% else %}text-warning{% endif %}">
                           {% if phase.status == 'done' %}&#10003;{% else %}&#9675;{% endif %}
                         </span>
                         <span>{{ item }}</span>
@@ -362,13 +367,13 @@
 
                     {% if phase.status == 'upcoming' %}
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
-                      <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                        <p class="text-[11px] font-semibold text-sky-200">Quando implementar:</p>
-                        <p class="text-xs text-slate-300 mt-0.5">{{ phase.when_to_build }}</p>
+                      <div class="p-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant">
+                        <p class="font-label text-label-sm text-on-info-container">Quando implementar:</p>
+                        <p class="font-body text-body-sm text-light-on-surface-variant mt-0.5">{{ phase.when_to_build }}</p>
                       </div>
-                      <div class="p-2.5 rounded-lg bg-slate-900 border border-rose-900/50">
-                        <p class="text-[11px] font-semibold text-rose-200">Risco se pular esta etapa:</p>
-                        <p class="text-xs text-slate-300 mt-0.5">{{ phase.risk_if_skipped }}</p>
+                      <div class="p-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-error/25">
+                        <p class="font-label text-label-sm text-light-error">Risco se pular esta etapa:</p>
+                        <p class="font-body text-body-sm text-light-on-surface-variant mt-0.5">{{ phase.risk_if_skipped }}</p>
                       </div>
                     </div>
                     {% endif %}
@@ -376,7 +381,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div class="flex flex-wrap gap-1.5">
                         {% for ref in phase.files_or_routes %}
-                        <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-300">{{ ref }}</span>
+                        <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant font-mono text-[11px] text-light-on-surface-variant">{{ ref }}</span>
                         {% endfor %}
                       </div>
 
@@ -385,7 +390,7 @@
                       <button
                         type="button"
                         onclick="copyGuideText('gsd-prompt-{{ phase.number }}', this)"
-                        class="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-200 text-[11px] font-semibold border border-emerald-800 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+                        class="min-h-8 px-gutter-sm py-1 rounded-md bg-light-secondary-container hover:bg-light-primary hover:text-light-on-primary text-light-on-secondary-container font-label text-label-sm border border-light-primary/25 cursor-pointer transition-colors">
                         Copiar Prompt GSD da Fase {{ phase.number }}
                       </button>
                       {% endif %}
@@ -404,18 +409,18 @@
 
   <!-- SUBSECAO 3: Leitor de Arquivos do Projeto -->
   <div id="guide-sec-docs" class="guide-section hidden">
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <aside class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      <aside class="lg:col-span-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md space-y-gutter-sm">
         <div>
-          <h3 class="text-sm font-semibold text-white">Arquivos Documentais do Projeto</h3>
-          <p class="text-xs text-slate-400 mt-0.5">Clique em qualquer documento para ler formatado sem abrir a pasta.</p>
+          <h3 class="font-headline text-headline-md text-light-on-surface">Arquivos Documentais do Projeto</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant mt-0.5">Clique em qualquer documento para ler formatado sem abrir a pasta.</p>
         </div>
 
         <input
           type="search"
           oninput="filterGuideDocsList(this.value)"
           placeholder="Buscar arquivo..."
-          class="w-full min-h-[38px] bg-slate-950 text-slate-100 placeholder:text-slate-400 text-xs rounded-lg px-3 py-1.5 border border-slate-700 focus-visible:outline-none focus-visible:border-emerald-400">
+          class="w-full min-h-9 bg-light-surface-container-low text-light-on-surface placeholder:text-light-outline text-body-sm rounded-md px-3 py-1.5 border border-light-outline-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
 
         <ul class="space-y-2" role="list">
           {% for d in docs %}
@@ -427,19 +432,19 @@
               hx-swap="innerHTML"
               hx-indicator="#guide-doc-loading"
               onclick="selectGuideDocButton(this)"
-              class="guide-doc-btn w-full text-left p-3 rounded-xl border transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 {% if initial_doc and d.key == initial_doc.key %}bg-emerald-950/50 border-emerald-600{% else %}bg-slate-950 border-slate-800 hover:bg-slate-800/70{% endif %}">
+              class="guide-doc-btn w-full text-left p-gutter-md rounded-lg border transition-colors cursor-pointer {% if initial_doc and d.key == initial_doc.key %}bg-light-secondary-container/45 border-light-primary{% else %}bg-light-surface-container-low border-light-outline-variant hover:bg-light-surface-container{% endif %}">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-semibold text-emerald-300">{{ d.category }}</span>
+                  <span class="font-label text-[11px] font-semibold text-light-primary">{{ d.category }}</span>
                   {% if d.local_only %}
-                  <span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800 text-[10px] font-semibold">Somente local</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-[10px]">Somente local</span>
                   {% endif %}
                 </div>
-                <span class="text-[11px] font-mono text-slate-400">{{ d.line_count }} linhas</span>
+                <span class="font-mono text-[11px] text-light-outline">{{ d.line_count }} linhas</span>
               </div>
-              <p class="text-xs font-semibold text-white mt-0.5">{{ d.title }}</p>
-              <p class="text-[11px] font-mono text-slate-400 truncate">{{ d.relative_path }}</p>
-              <p class="text-[11px] text-slate-300 mt-1 line-clamp-2">{{ d.description }}</p>
+              <p class="font-title text-title-md text-light-on-surface mt-0.5">{{ d.title }}</p>
+              <p class="font-mono text-[11px] text-light-on-surface-variant truncate">{{ d.relative_path }}</p>
+              <p class="font-body text-[12px] text-light-on-surface-variant mt-1 line-clamp-2">{{ d.description }}</p>
             </button>
           </li>
           {% endfor %}
@@ -447,7 +452,7 @@
       </aside>
 
       <div class="lg:col-span-8 space-y-2">
-        <div id="guide-doc-loading" class="htmx-indicator px-4 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-emerald-300">
+        <div id="guide-doc-loading" class="htmx-indicator px-gutter-md py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-primary">
           Carregando documento...
         </div>
         <div id="guide-doc-viewer">
@@ -460,52 +465,52 @@
   </div>
 
   <!-- SUBSECAO 4: Playbook de Onboarding & Novos Clientes -->
-  <div id="guide-sec-playbook" class="guide-section hidden space-y-5">
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
+  <div id="guide-sec-playbook" class="guide-section hidden space-y-gutter-xl">
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
       <div>
-        <h3 class="text-sm md:text-base font-semibold text-white">Roteiro de Implantação de Nova Clínica pela Tela (Sem Editar Código)</h3>
-        <p class="text-xs text-slate-400">Fluxo padrão da agência usando a aba <strong class="text-slate-200">Clínica &amp; Sandbox</strong> e a API Oficial da Meta.</p>
+        <h3 class="font-headline text-headline-md text-light-on-surface">Roteiro de Implantação de Nova Clínica pela Tela (Sem Editar Código)</h3>
+        <p class="font-body text-body-sm text-light-on-surface-variant">Fluxo padrão da agência usando a aba <strong class="text-light-on-surface">Clínica &amp; Sandbox</strong> e a API Oficial da Meta.</p>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-gutter-md">
         {% for st in playbook.steps %}
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 text-[11px] font-bold">
+            <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-[11px]">
               Etapa {{ st.step }}
             </span>
-            <span class="text-[11px] font-mono text-slate-400">{{ st.duration }}</span>
+            <span class="font-mono text-[11px] text-light-outline">{{ st.duration }}</span>
           </div>
-          <h4 class="text-xs font-semibold text-white">{{ st.title }}</h4>
-          <p class="text-xs text-slate-300 leading-relaxed">{{ st.detail }}</p>
+          <h4 class="font-title text-title-md text-light-on-surface">{{ st.title }}</h4>
+          <p class="font-body text-body-sm text-light-on-surface-variant leading-relaxed">{{ st.detail }}</p>
         </div>
         {% endfor %}
       </div>
     </section>
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <section class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-        <h3 class="text-sm font-semibold text-white">Checklist Meta Cloud API para Novo Número +55</h3>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+      <section class="lg:col-span-6 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
+        <h3 class="font-headline text-headline-md text-light-on-surface">Checklist Meta Cloud API para Novo Número +55</h3>
         <div class="space-y-2">
           {% for chk in playbook.meta_checklist %}
-          <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 cursor-pointer hover:border-slate-700">
-            <input type="checkbox" class="mt-0.5 w-4 h-4 rounded bg-slate-900 border-slate-600 text-emerald-500 cursor-pointer">
+          <label class="flex items-start gap-2.5 p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface cursor-pointer hover:border-light-primary">
+            <input type="checkbox" class="mt-0.5 w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
             <span>{{ chk }}</span>
           </label>
           {% endfor %}
         </div>
       </section>
 
-      <section class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
-        <h3 class="text-sm font-semibold text-white">Bateria dos 4 Testes de Ouro (Antes de Entregar ao Cliente)</h3>
+      <section class="lg:col-span-6 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
+        <h3 class="font-headline text-headline-md text-light-on-surface">Bateria dos 4 Testes de Ouro (Antes de Entregar ao Cliente)</h3>
         <div class="space-y-2">
           {% for gt in playbook.golden_tests %}
-          <label class="block p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1 cursor-pointer hover:border-slate-700">
-            <span class="flex items-center gap-2 font-semibold text-white">
-              <input type="checkbox" class="w-4 h-4 rounded bg-slate-900 border-slate-600 text-emerald-500 cursor-pointer">
+          <label class="block p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-sm space-y-1 cursor-pointer hover:border-light-primary">
+            <span class="flex items-center gap-2 font-title text-title-md text-light-on-surface">
+              <input type="checkbox" class="w-4 h-4 rounded border-light-outline text-light-primary focus:ring-light-primary/25 cursor-pointer">
               <span>{{ gt.title }}</span>
             </span>
-            <span class="block text-sky-200 pl-6"><strong>Envie:</strong> {{ gt.send }}</span>
-            <span class="block text-slate-300 pl-6"><strong>Esperado:</strong> {{ gt.expected }}</span>
+            <span class="block text-on-info-container pl-6"><strong>Envie:</strong> {{ gt.send }}</span>
+            <span class="block text-light-on-surface-variant pl-6"><strong>Esperado:</strong> {{ gt.expected }}</span>
           </label>
           {% endfor %}
         </div>
@@ -513,30 +518,30 @@
     </div>
 
     <!-- Modelos de Message Templates Meta (Erro 131047) -->
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
+    <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg md:p-gutter-xl space-y-gutter-md">
       <div>
-        <h3 class="text-sm md:text-base font-semibold text-white">Templates Oficiais Meta Business Manager (Fallback Erro 131047)</h3>
-        <p class="text-xs text-slate-400">
-          No Gerenciador do WhatsApp &rarr; <strong class="text-slate-200">Modelos de Mensagem</strong>, crie estes 2 modelos na categoria
-          <strong class="text-emerald-300">Utilidade (UTILITY)</strong> e idioma <code class="text-slate-200">pt_BR</code>. Quando a recepção estiver fora da janela de 24h, o bot reenvia automaticamente com eles.
+        <h3 class="font-headline text-headline-md text-light-on-surface">Templates Oficiais Meta Business Manager (Fallback Erro 131047)</h3>
+        <p class="font-body text-body-sm text-light-on-surface-variant">
+          No Gerenciador do WhatsApp -&gt; <strong class="text-light-on-surface">Modelos de Mensagem</strong>, crie estes 2 modelos na categoria
+          <strong class="text-light-primary">Utilidade (UTILITY)</strong> e idioma <code class="font-mono text-light-primary">pt_BR</code>. Quando a recepção estiver fora da janela de 24h, o bot reenvia automaticamente com eles.
         </p>
       </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md">
         {% for tpl in playbook.meta_templates_guide %}
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <code class="text-xs font-bold text-emerald-300">{{ tpl.name }}</code>
-                <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800 text-[10px] font-semibold">{{ tpl.category }}</span>
-                <span class="px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700 text-[10px] font-mono">{{ tpl.language }}</span>
+                <code class="font-mono text-mono-sm font-semibold text-light-primary">{{ tpl.name }}</code>
+                <span class="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-[10px]">{{ tpl.category }}</span>
+                <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant font-mono text-[10px]">{{ tpl.language }}</span>
               </div>
-              <p class="text-[11px] text-slate-400 mt-1">{{ tpl.purpose }}</p>
+              <p class="font-body text-[12px] text-light-on-surface-variant mt-1">{{ tpl.purpose }}</p>
             </div>
             <button
               type="button"
               onclick="copyGuideText('playbook-{{ tpl.id }}-text', this)"
-              class="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              class="min-h-8 px-gutter-sm py-1 rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-sm cursor-pointer shrink-0 transition-colors">
               Copiar Texto
             </button>
           </div>
@@ -544,10 +549,10 @@
             id="playbook-{{ tpl.id }}-text"
             rows="5"
             readonly
-            class="w-full bg-slate-900 text-slate-200 text-xs leading-relaxed rounded-lg p-2.5 border border-slate-800 focus-visible:outline-none focus-visible:border-emerald-400">{{ tpl.body_text }}</textarea>
+            class="w-full bg-light-surface-container-lowest text-light-on-surface font-mono text-mono-sm leading-relaxed rounded-md p-2.5 border border-light-outline-variant focus:border-light-primary focus:outline-none">{{ tpl.body_text }}</textarea>
           <div class="flex flex-wrap gap-1.5">
             {% for var_desc in tpl.variables %}
-            <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300">{{ var_desc }}</span>
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-[11px] text-light-on-surface-variant">{{ var_desc }}</span>
             {% endfor %}
           </div>
         </div>
@@ -556,17 +561,17 @@
     </section>
 
     <!-- Modelos Prontos para Copiar -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg">
+      <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-md">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-semibold text-white">Mensagem 1: Briefing para o Dono da Clínica</h3>
-            <p class="text-xs text-slate-400">Copie e envie no WhatsApp ao fechar o contrato.</p>
+            <h3 class="font-title text-title-md text-light-on-surface">Mensagem 1: Briefing para o Dono da Clínica</h3>
+            <p class="font-body text-body-sm text-light-on-surface-variant">Copie e envie no WhatsApp ao fechar o contrato.</p>
           </div>
           <button
             type="button"
             onclick="copyGuideText('playbook-briefing-text', this)"
-            class="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            class="min-h-9 px-gutter-md py-1.5 rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-sm cursor-pointer shrink-0 transition-colors">
             Copiar Briefing
           </button>
         </div>
@@ -574,19 +579,19 @@
           id="playbook-briefing-text"
           rows="10"
           readonly
-          class="w-full bg-slate-950 text-slate-200 text-xs leading-relaxed rounded-xl p-3 border border-slate-800 focus-visible:outline-none focus-visible:border-emerald-400">{{ playbook.briefing_template }}</textarea>
+          class="w-full bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm leading-relaxed rounded-md p-gutter-md border border-light-outline-variant focus:border-light-primary focus:outline-none">{{ playbook.briefing_template }}</textarea>
       </section>
 
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-5 space-y-3">
+      <section class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-md">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-semibold text-white">Mensagem 2: Guia Express da Recepcionista</h3>
-            <p class="text-xs text-slate-400">Copie e envie para a secretária quando o bot entrar no ar.</p>
+            <h3 class="font-title text-title-md text-light-on-surface">Mensagem 2: Guia Express da Recepcionista</h3>
+            <p class="font-body text-body-sm text-light-on-surface-variant">Copie e envie para a secretária quando o bot entrar no ar.</p>
           </div>
           <button
             type="button"
             onclick="copyGuideText('playbook-reception-text', this)"
-            class="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            class="min-h-9 px-gutter-md py-1.5 rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-sm cursor-pointer shrink-0 transition-colors">
             Copiar Guia
           </button>
         </div>
@@ -594,7 +599,7 @@
           id="playbook-reception-text"
           rows="10"
           readonly
-          class="w-full bg-slate-950 text-slate-200 text-xs leading-relaxed rounded-xl p-3 border border-slate-800 focus-visible:outline-none focus-visible:border-emerald-400">{{ playbook.receptionist_guide }}</textarea>
+          class="w-full bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm leading-relaxed rounded-md p-gutter-md border border-light-outline-variant focus:border-light-primary focus:outline-none">{{ playbook.receptionist_guide }}</textarea>
       </section>
     </div>
   </div>

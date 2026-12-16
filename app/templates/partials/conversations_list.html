@@ -1,7 +1,7 @@
 {% if conversations %}
-<ul class="divide-y divide-slate-800" role="list">
+<ul class="divide-y divide-light-outline-variant" role="list">
   {% for conv in conversations %}
-  <li class="p-3.5 transition-colors {% if selected_id == conv.id %}bg-slate-800/80{% else %}hover:bg-slate-800/40{% endif %}">
+  <li class="px-gutter-lg py-gutter-md transition-colors {% if selected_id == conv.id %}bg-light-surface-container-low{% else %}bg-light-surface-container-lowest hover:bg-light-surface-container-low{% endif %}">
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
       <button
         type="button"
@@ -9,46 +9,52 @@
         hx-target="#conversation-detail-panel"
         hx-swap="innerHTML"
         hx-indicator="#detail-loading"
-        class="text-left flex-1 min-w-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 cursor-pointer">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-sm font-semibold text-white truncate">
+        class="text-left flex-1 min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary cursor-pointer space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-title text-title-md text-light-on-surface truncate">
             {{ conv.lead_name or conv.user_phone or conv.session_id }}
           </span>
+          <span class="font-mono text-[11px] text-light-outline">{{ conv.message_count }} msg(s)</span>
+        </div>
+
+        {% if conv.last_message_preview %}
+        <p class="font-body text-body-sm text-light-on-surface-variant line-clamp-1">
+          {% if conv.last_message_role == "user" %}Paciente:{% else %}Assistente:{% endif %} {{ conv.last_message_preview }}
+        </p>
+        {% endif %}
+
+        <div class="flex flex-wrap items-center gap-gutter-sm pt-0.5">
           {% if conv.status == "human" %}
-          <span class="px-2 py-0.5 text-xs font-semibold rounded bg-rose-950 text-rose-200 border border-rose-800">
-            Transbordo humano
+          <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-light-error">
+            <span class="w-1.5 h-1.5 rounded-full bg-light-error" aria-hidden="true"></span>
+            <span>Transbordo humano</span>
           </span>
           {% elif conv.status == "opted_out" %}
-          <span class="px-2 py-0.5 text-xs font-semibold rounded bg-slate-800 text-slate-300 border border-slate-700">
-            Opt-out
+          <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-on-warning-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+            <span>Opt-out</span>
           </span>
           {% else %}
-          <span class="px-2 py-0.5 text-xs font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-            Bot ativo
+          <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-light-primary">
+            <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+            <span>Bot ativo</span>
           </span>
           {% endif %}
+
           {% if conv.is_sandbox %}
-          <span class="px-2 py-0.5 text-xs rounded bg-amber-950 text-amber-200 border border-amber-800">
+          <span class="px-1.5 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-[10px]">
             Sandbox
           </span>
           {% endif %}
         </div>
 
-        <p class="text-xs text-slate-400 mt-1">
-          {{ conv.clinic_name }}
-          {% if conv.user_phone %} • {{ conv.user_phone }}{% endif %}
-          • {{ conv.message_count }} msg(s)
+        <p class="font-body text-[11px] text-light-outline truncate">
+          {{ conv.clinic_name }}{% if conv.user_phone %} · <span class="font-mono">{{ conv.user_phone }}</span>{% endif %}
         </p>
 
         {% if conv.handoff_reason %}
-        <p class="text-xs text-rose-200 mt-1">
+        <p class="font-body text-[11px] text-light-error">
           Motivo: {{ handoff_labels.get(conv.handoff_reason, conv.handoff_reason) }}
-        </p>
-        {% endif %}
-
-        {% if conv.last_message_preview %}
-        <p class="text-xs text-slate-300 mt-1.5 line-clamp-2">
-          {% if conv.last_message_role == "user" %}Paciente:{% else %}Assistente:{% endif %} {{ conv.last_message_preview }}
         </p>
         {% endif %}
       </button>
@@ -61,7 +67,7 @@
           hx-target="#conversation-detail-panel"
           hx-swap="innerHTML"
           hx-indicator="#detail-loading"
-          class="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          class="min-h-8 px-gutter-sm py-1 font-label text-label-sm rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
           Reativar Bot
         </button>
       </div>
@@ -71,13 +77,13 @@
   {% endfor %}
 </ul>
 {% else %}
-<div class="p-6 text-center space-y-2">
-  <p class="text-sm font-medium text-slate-200">Nenhuma conversa encontrada para os filtros selecionados.</p>
-  <p class="text-xs text-slate-400">
+<div class="p-gutter-xl text-center space-y-2">
+  <p class="font-title text-title-md text-light-on-surface">Nenhuma conversa encontrada para os filtros selecionados.</p>
+  <p class="font-body text-body-sm text-light-on-surface-variant">
     {% if status_filter == "human" %}
     Não há contatos aguardando atendimento humano neste momento. Troque o filtro para "Todas" para ver o histórico completo.
     {% elif not include_sandbox %}
-    Sessões do simulador estão ocultas para manter métricas limpas. Envie uma mensagem pelo WhatsApp ou ative "Incluir Sandbox" acima para testar.
+    Sessões do simulador estão ocultas para manter métricas limpas. Envie uma mensagem pelo WhatsApp ou ative "Sandbox" no topo para testar.
     {% else %}
     Use a aba "Clínica &amp; Sandbox" para simular um atendimento ou aguarde mensagens reais do WhatsApp.
     {% endif %}

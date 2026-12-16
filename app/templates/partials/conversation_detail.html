@@ -1,46 +1,51 @@
 {% if not detail %}
-<div class="p-6 text-center space-y-2">
-  <p class="text-sm font-semibold text-rose-200">Conversa não encontrada.</p>
-  <p class="text-xs text-slate-400">Atualize a lista de conversas ao lado para carregar os registros atuais do banco.</p>
+<div class="p-gutter-xl text-center my-auto space-y-2">
+  <p class="font-title text-title-md text-light-error">Conversa não encontrada.</p>
+  <p class="font-body text-body-sm text-light-on-surface-variant">
+    Atualize a lista de conversas ao lado para carregar os registros atuais do banco.
+  </p>
 </div>
 {% else %}
 {% set conv = detail.conversation %}
 {% set lead = detail.lead %}
 <div class="flex flex-col h-full">
   <!-- Cabecalho da conversa selecionada -->
-  <div class="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div>
-      <div class="flex flex-wrap items-center gap-2">
-        <h3 class="text-base font-semibold text-white">
+  <div class="px-gutter-xl py-gutter-lg border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+    <div class="space-y-gutter-xs min-w-0">
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <h2 class="font-headline text-headline-md text-light-on-surface truncate">
           {{ (lead.name if lead and lead.name else None) or conv.user_phone or conv.session_id }}
-        </h3>
+        </h2>
         {% if conv.status == "human" %}
-        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-rose-950 text-rose-200 border border-rose-800">
-          Transbordo humano
+        <span class="inline-flex items-center gap-1.5 text-light-error font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-light-error" aria-hidden="true"></span>
+          <span>Transbordo humano</span>
         </span>
         {% elif conv.status == "opted_out" %}
-        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-slate-800 text-slate-300 border border-slate-700">
-          Opt-out
+        <span class="inline-flex items-center gap-1.5 text-on-warning-container font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+          <span>Opt-out</span>
         </span>
         {% else %}
-        <span class="px-2 py-0.5 text-xs font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-          Bot ativo
+        <span class="inline-flex items-center gap-1.5 text-light-primary font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+          <span>Bot ativo</span>
         </span>
         {% endif %}
       </div>
-      <p class="text-xs text-slate-400 mt-1">
-        Clínica: {{ conv.clinic_name }}
-        {% if conv.user_phone %} • Telefone: {{ conv.user_phone }}{% endif %}
-        • Sessão: <span class="font-mono">{{ conv.session_id }}</span>
+      <p class="font-body text-body-sm text-light-on-surface-variant truncate">
+        {{ conv.clinic_name }}
+        {% if conv.user_phone %} · <span class="font-mono text-mono-sm">{{ conv.user_phone }}</span>{% endif %}
+        · Sessão: <span class="font-mono text-mono-sm">{{ conv.session_id }}</span>
       </p>
       {% if conv.handoff_reason %}
-      <p class="text-xs text-rose-200 mt-1">
+      <p class="font-body text-body-sm text-light-error">
         Motivo da pausa: {{ handoff_labels.get(conv.handoff_reason, conv.handoff_reason) }}
       </p>
       {% endif %}
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <div class="flex flex-wrap items-center gap-gutter-xs shrink-0">
       <button
         type="button"
         hx-post="/dashboard/conversations/{{ conv.id }}/reset-context"
@@ -48,7 +53,7 @@
         hx-swap="innerHTML"
         hx-indicator="#detail-loading"
         title="Faz a IA esquecer as mensagens anteriores desta conversa sem apagar o histórico visual"
-        class="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="inline-flex items-center justify-center min-h-9 px-gutter-md rounded-md bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-label text-label-lg transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
         Zerar Memória da IA
       </button>
 
@@ -59,7 +64,7 @@
         hx-target="#conversation-detail-panel"
         hx-swap="innerHTML"
         hx-indicator="#detail-loading"
-        class="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition-colors cursor-pointer shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        class="inline-flex items-center justify-center min-h-9 px-gutter-md rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
         Reativar Bot Agora
       </button>
       {% endif %}
@@ -67,70 +72,80 @@
   </div>
 
   {% if reactivated %}
-  <div role="status" class="mx-4 mt-3 p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
-    Bot reativado para este contato. Novas mensagens recebidas voltarão a ser respondidas automaticamente.
+  <div role="status" class="bg-light-secondary-container text-light-on-secondary-container px-gutter-xl py-gutter-sm border-b border-light-outline-variant flex items-center gap-gutter-sm text-body-sm">
+    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+    <span>Bot reativado para este contato. Novas mensagens recebidas voltarão a ser respondidas automaticamente.</span>
   </div>
   {% endif %}
 
   {% if context_reset %}
-  <div role="status" class="mx-4 mt-3 p-3 rounded-lg bg-sky-950 border border-sky-800 text-xs text-sky-200">
-    Memória da IA zerada! A próxima mensagem será respondida usando apenas o cadastro atual da clínica (sem viés de respostas antigas).
+  <div role="status" class="bg-info-container text-on-info-container px-gutter-xl py-gutter-sm border-b border-light-outline-variant flex items-center gap-gutter-sm text-body-sm">
+    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">cleaning_services</span>
+    <span>Memória da IA zerada! A próxima mensagem será respondida usando apenas o cadastro atual da clínica (sem viés de respostas antigas).</span>
   </div>
   {% endif %}
 
-  <!-- Resumo do Lead -->
+  <!-- Faixa Compacta de Contexto do Lead -->
   {% if lead %}
-  <div class="mx-4 mt-3 p-3 rounded-lg bg-slate-950 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+  <div class="bg-light-surface-container-low border-b border-light-outline-variant px-gutter-xl py-gutter-md grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
     <div>
-      <span class="text-slate-400">Paciente:</span>
-      <span class="text-slate-100 font-medium">{{ lead.name or "Pendente" }}</span>
+      <span class="block font-label text-label-sm text-light-on-surface-variant">Paciente</span>
+      <span class="font-body text-body-md text-light-on-surface font-medium">{{ lead.name or "Pendente" }}</span>
     </div>
     <div>
-      <span class="text-slate-400">Serviço:</span>
-      <span class="text-slate-100 font-medium">{{ lead.desired_service or "A definir" }}</span>
+      <span class="block font-label text-label-sm text-light-on-surface-variant">Serviço</span>
+      <span class="font-body text-body-md text-light-on-surface">{{ lead.desired_service or "A definir" }}</span>
     </div>
     <div>
-      <span class="text-slate-400">Qualificação:</span>
+      <span class="block font-label text-label-sm text-light-on-surface-variant">Qualificação</span>
       {% if lead.is_complete %}
-      <span class="text-emerald-300 font-semibold">Completo</span>
+      <span class="font-label text-label-lg text-light-primary">Completo</span>
       {% else %}
-      <span class="text-amber-200 font-semibold">Em qualificação</span>
+      <span class="font-label text-label-lg text-on-warning-container">Em qualificação</span>
       {% endif %}
     </div>
   </div>
   {% endif %}
 
   {% if detail.notifications %}
-  <div class="mx-4 mt-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center gap-2 text-[11px]">
-    <span class="text-slate-400 font-medium">Alertas à recepção:</span>
+  <div class="bg-light-surface-container-low border-b border-light-outline-variant px-gutter-xl py-gutter-sm flex flex-wrap items-center gap-2 text-[11px]">
+    <span class="font-label text-label-sm text-light-on-surface-variant">Alertas à recepção:</span>
     {% for notif in detail.notifications[:4] %}
-    <span class="px-2 py-0.5 rounded border {% if notif.status in ['delivered', 'read', 'sent'] %}bg-emerald-950/70 text-emerald-200 border-emerald-800{% elif notif.status == 'retried_template' %}bg-amber-950/70 text-amber-200 border-amber-800{% else %}bg-rose-950/70 text-rose-200 border-rose-800{% endif %}">
-      {{ "Transbordo" if notif.event_type == "handoff" else "Lead" }} • {{ notif.delivery_mode }} • {{ notif.recipient_phone | mask_phone }} ({{ notif.status }}{% if notif.error_code %} {{ notif.error_code }}{% endif %})
+    <span class="px-2 py-0.5 rounded-sm border font-mono {% if notif.status in ['delivered', 'read', 'sent'] %}bg-light-secondary-container text-light-on-secondary-container border-light-primary/25{% elif notif.status == 'retried_template' %}bg-warning-container text-on-warning-container border-warning/25{% else %}bg-light-error-container text-light-on-error-container border-light-error/25{% endif %}">
+      {{ "Transbordo" if notif.event_type == "handoff" else "Lead" }} · {{ notif.delivery_mode }} · {{ notif.recipient_phone | mask_phone }} ({{ notif.status }}{% if notif.error_code %} {{ notif.error_code }}{% endif %})
     </span>
     {% endfor %}
   </div>
   {% endif %}
 
   <!-- Linha do tempo de mensagens -->
-  <div class="flex-1 p-4 space-y-3 overflow-y-auto max-h-[420px]">
+  <div class="flex-1 p-gutter-xl space-y-gutter-lg overflow-y-auto max-h-[500px] bg-light-surface">
     {% if detail.messages %}
       {% for msg in detail.messages %}
-      <div class="flex {% if msg.role == 'user' %}justify-end{% else %}justify-start{% endif %}">
-        <div class="max-w-[85%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border {% if msg.role == 'user' %}bg-emerald-950 border-emerald-800 text-slate-100{% else %}bg-slate-800 border-slate-700 text-slate-100{% endif %}">
-          <div class="flex items-center justify-between gap-4 text-[11px] text-slate-400 mb-1">
-            <span class="font-semibold {% if msg.role == 'user' %}text-emerald-300{% else %}text-sky-200{% endif %}">
-              {% if msg.role == "user" %}Paciente{% else %}Assistente / Equipe{% endif %}
-            </span>
-            {% if msg.created_at %}
-            <span>{{ msg.created_at.strftime("%d/%m %H:%M") }}</span>
-            {% endif %}
-          </div>
-          <p class="whitespace-pre-line break-words">{{ msg.content }}</p>
+      {% if msg.role == 'user' %}
+      <div class="flex flex-col items-start max-w-lg">
+        <span class="font-label text-label-sm text-light-on-surface-variant mb-1">
+          Paciente{% if msg.created_at %} · {{ msg.created_at.strftime("%d/%m %H:%M") }}{% endif %}
+        </span>
+        <div class="rounded-lg rounded-tl-sm bg-light-surface-container-lowest border border-light-outline-variant px-gutter-md py-gutter-sm">
+          <p class="font-body text-body-md text-light-on-surface whitespace-pre-line break-words">{{ msg.content }}</p>
         </div>
       </div>
+      {% else %}
+      <div class="flex flex-col items-end ml-auto max-w-lg">
+        <span class="font-label text-label-sm text-light-primary mb-1">
+          Assistente / Equipe{% if msg.created_at %} · {{ msg.created_at.strftime("%d/%m %H:%M") }}{% endif %}
+        </span>
+        <div class="rounded-lg rounded-tr-sm bg-light-secondary-container text-light-on-secondary-container px-gutter-md py-gutter-sm">
+          <p class="font-body text-body-md whitespace-pre-line break-words">{{ msg.content }}</p>
+        </div>
+      </div>
+      {% endif %}
       {% endfor %}
     {% else %}
-    <p class="text-xs text-slate-400 text-center py-6">Nenhuma mensagem gravada nesta conversa ainda.</p>
+    <p class="font-body text-body-sm text-light-on-surface-variant text-center py-6">
+      Nenhuma mensagem gravada nesta conversa ainda.
+    </p>
     {% endif %}
   </div>
 </div>

@@ -1,53 +1,73 @@
 {% if leads %}
 <div class="overflow-x-auto">
   <table class="w-full text-left border-collapse">
-    <thead>
-      <tr class="border-b border-slate-800 text-xs text-slate-300 font-semibold">
-        <th class="py-2.5 px-3">Paciente</th>
-        <th class="py-2.5 px-3">Telefone</th>
-        <th class="py-2.5 px-3">Serviço</th>
-        <th class="py-2.5 px-3">Clínica</th>
-        <th class="py-2.5 px-3 text-center">Status</th>
-        <th class="py-2.5 px-3 text-center">Alerta Recepção</th>
+    <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <tr>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Paciente</th>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Telefone</th>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Serviço</th>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Clínica</th>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Status</th>
+        <th class="px-gutter-xl py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase text-right">Alerta Recepção</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody class="divide-y divide-light-outline-variant">
       {% for lead in leads %}
       {% set lnotif = lead_notif_map.get(lead.id) if lead_notif_map is defined else None %}
-      <tr class="border-b border-slate-800/60 hover:bg-slate-800/40 text-xs">
-        <td class="py-2.5 px-3 font-medium text-white">
+      {% set status_label = "Completo" if lead.is_complete else "Em qualificação" %}
+      <tr
+        class="lead-row hover:bg-light-surface-container-low transition-colors"
+        data-status="{{ status_label }}"
+        data-search="{{ ((lead.name or '') ~ ' ' ~ (lead.phone or '') ~ ' ' ~ (lead.desired_service or '') ~ ' ' ~ (lead.clinic_name or '')) | lower }}">
+        <td class="px-gutter-xl py-gutter-md font-title text-title-md text-light-on-surface">
           <div class="flex flex-wrap items-center gap-1.5">
             <span>{{ lead.name or "Pendente" }}</span>
             {% if lead.conversation and (lead.conversation.session_id == "web_user" or lead.conversation.session_id.startswith("web_") or lead.conversation.session_id.startswith("test_")) %}
-            <span class="px-1.5 py-0.5 text-[11px] rounded bg-amber-950 text-amber-200 border border-amber-800">Sandbox</span>
+            <span class="px-1.5 py-0.5 text-[10px] font-label rounded-sm bg-warning-container text-on-warning-container">Sandbox</span>
             {% endif %}
           </div>
         </td>
-        <td class="py-2.5 px-3 text-slate-300 font-mono">{{ lead.phone or "-" }}</td>
-        <td class="py-2.5 px-3 text-slate-200">{{ lead.desired_service or "-" }}</td>
-        <td class="py-2.5 px-3 text-slate-300">{{ lead.clinic_name }}</td>
-        <td class="py-2.5 px-3 text-center">
+        <td class="px-gutter-xl py-gutter-md font-mono text-mono-sm text-light-on-surface-variant">{{ lead.phone or "-" }}</td>
+        <td class="px-gutter-xl py-gutter-md font-body text-body-md text-light-on-surface">{{ lead.desired_service or "-" }}</td>
+        <td class="px-gutter-xl py-gutter-md font-body text-body-sm text-light-on-surface-variant">{{ lead.clinic_name }}</td>
+        <td class="px-gutter-xl py-gutter-md whitespace-nowrap">
           {% if lead.is_complete %}
-          <span class="inline-block px-2 py-0.5 text-xs bg-emerald-950 text-emerald-300 rounded font-semibold border border-emerald-800">Completo</span>
+          <span class="inline-flex items-center gap-1.5 font-label text-label-lg text-light-primary">
+            <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+            <span>Completo</span>
+          </span>
           {% else %}
-          <span class="inline-block px-2 py-0.5 text-xs bg-amber-950 text-amber-200 rounded font-semibold border border-amber-800">Em qualificação</span>
+          <span class="inline-flex items-center gap-1.5 font-label text-label-lg text-on-warning-container">
+            <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+            <span>Em qualificação</span>
+          </span>
           {% endif %}
         </td>
-        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+        <td class="px-gutter-xl py-gutter-md text-right whitespace-nowrap">
           {% if lnotif %}
             {% if lnotif.status in ["delivered", "read"] %}
-            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold">Entregue</span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">
+              Entregue
+            </span>
             {% elif lnotif.status == "sent" %}
-            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-sky-950 text-sky-200 border border-sky-800 font-semibold">Enviado</span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-label text-label-sm">
+              Enviado
+            </span>
             {% elif lnotif.status == "retried_template" %}
-            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-amber-950 text-amber-200 border border-amber-800 font-semibold">Template (131047)</span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">
+              Template (131047)
+            </span>
             {% else %}
-            <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-rose-950 text-rose-200 border border-rose-800 font-semibold">Falha{% if lnotif.error_code %} {{ lnotif.error_code }}{% endif %}</span>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-label-sm">
+              Falha{% if lnotif.error_code %} {{ lnotif.error_code }}{% endif %}
+            </span>
             {% endif %}
           {% elif lead.team_notified %}
-          <span class="inline-block px-2 py-0.5 text-[11px] rounded bg-slate-800 text-slate-300 border border-slate-700">Registrado</span>
+          <span class="inline-block px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant font-label text-label-sm">
+            Registrado
+          </span>
           {% else %}
-          <span class="text-slate-500">-</span>
+          <span class="text-light-outline">-</span>
           {% endif %}
         </td>
       </tr>
@@ -56,10 +76,10 @@
   </table>
 </div>
 {% else %}
-<div class="text-center py-8 px-4 space-y-2">
-  <p class="text-sm font-medium text-slate-200">Nenhum lead encontrado para os filtros aplicados.</p>
-  <p class="text-xs text-slate-400">
-    Os contatos qualificados pelo WhatsApp aparecem aqui automaticamente. Para visualizar leads gerados no simulador, marque "Incluir sessões Sandbox".
+<div class="text-center py-8 px-gutter-xl space-y-2">
+  <p class="font-title text-title-md text-light-on-surface">Nenhum lead encontrado para os filtros aplicados.</p>
+  <p class="font-body text-body-sm text-light-on-surface-variant">
+    Os contatos qualificados pelo WhatsApp aparecem aqui automaticamente. Para visualizar leads gerados no simulador, marque "Sandbox" no topo.
   </p>
 </div>
 {% endif %}

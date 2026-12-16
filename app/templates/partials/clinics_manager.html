@@ -1,93 +1,97 @@
-<div class="space-y-4">
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
+<div class="space-y-gutter-xl">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm pb-gutter-md border-b border-light-outline-variant">
     <div>
-      <h2 class="text-base font-semibold text-white">Clínicas Cadastradas (Banco de Dados)</h2>
-      <p class="text-xs text-slate-300">
+      <h2 class="font-headline text-headline-md text-light-on-surface">Clínicas Cadastradas (Banco de Dados)</h2>
+      <p class="font-body text-body-sm text-light-on-surface-variant">
         Crie e edite clínicas, serviços, preços e vínculos Meta direto pela tela. Alterações persistem no banco.
       </p>
     </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <span id="clinics-loading" class="htmx-indicator text-xs text-emerald-300">Salvando...</span>
+    <div class="flex items-center gap-gutter-sm shrink-0">
+      <span id="clinics-loading" class="htmx-indicator font-label text-label-sm text-light-primary">Salvando...</span>
       <button
         type="button"
         hx-get="/dashboard/clinics/new"
         hx-target="#clinic-form-container"
         hx-swap="innerHTML"
         hx-indicator="#clinics-loading"
-        class="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-        + Nova Clínica
+        class="inline-flex items-center justify-center gap-1 min-h-10 px-gutter-md rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+        <span class="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
+        <span>+ Nova Clínica</span>
       </button>
     </div>
   </div>
 
   {% if status_message %}
-  <div role="status" class="p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
-    {{ status_message }}
+  <div role="status" class="p-gutter-md rounded-md bg-light-secondary-container border border-light-primary/25 text-body-sm text-light-on-secondary-container flex items-center gap-2">
+    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+    <span>{{ status_message }}</span>
   </div>
   {% endif %}
 
   {% if error_message %}
-  <div role="alert" class="p-3 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">
-    {{ error_message }}
+  <div role="alert" class="p-gutter-md rounded-md bg-light-error-container border border-light-error/30 text-body-sm text-light-on-error-container flex items-center gap-2">
+    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">error</span>
+    <span>{{ error_message }}</span>
   </div>
   {% endif %}
 
   {% if clinics %}
-  <ul class="space-y-2.5" role="list">
+  <ul class="space-y-gutter-md" role="list">
     {% for c in clinics %}
-    <li class="p-3.5 rounded-xl bg-slate-950 border {% if selected_slug == c.slug %}border-emerald-600{% else %}border-slate-800{% endif %} space-y-2.5">
+    <li class="p-gutter-lg rounded-xl bg-light-surface-container-low border {% if selected_slug == c.slug %}border-light-primary ring-1 ring-light-primary/20{% else %}border-light-outline-variant{% endif %} space-y-gutter-md transition-colors">
       <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-        <div class="space-y-1 min-w-0">
+        <div class="space-y-1.5 min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-semibold text-white">{{ c.name }}</h3>
+            <h3 class="font-title text-title-md text-light-on-surface">{{ c.name }}</h3>
             {% if c.is_default %}
-            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-              Padrão
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-label text-[11px]">
+              <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+              <span>Padrão</span>
             </span>
             {% endif %}
             {% if c.is_active %}
-            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-800 text-emerald-300 border border-slate-700">
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-[11px]">
               Ativa
             </span>
             {% else %}
-            <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-900 text-slate-400 border border-slate-700">
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant font-label text-[11px]">
               Inativa
             </span>
             {% endif %}
           </div>
 
-          <p class="text-xs text-slate-400">
-            Slug: <span class="font-mono text-slate-200">{{ c.slug }}</span>
-            • {{ c.services | length }} serviço(s)
-            • Recepção: <span class="font-mono text-slate-300">{{ c.notification_phone }}</span>
+          <p class="font-body text-body-sm text-light-on-surface-variant">
+            Slug: <span class="font-mono text-mono-sm text-light-on-surface">{{ c.slug }}</span>
+            · {{ c.services | length }} serviço(s)
+            · Recepção: <span class="font-mono text-mono-sm text-light-on-surface">{{ c.notification_phone }}</span>
           </p>
 
-          <p class="text-xs">
+          <p class="text-body-sm">
             {% if c.meta_phone_number_id %}
-            <span class="inline-block px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800 font-mono">
+            <span class="inline-block px-2 py-0.5 rounded-sm bg-info-container text-on-info-container font-mono text-mono-sm">
               Meta Phone ID: {{ c.meta_phone_number_id }}
             </span>
             {% else %}
-            <span class="inline-block px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800">
+            <span class="inline-block px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">
               Sem número Meta vinculado (usa padrão ou Simulador)
             </span>
             {% endif %}
           </p>
 
           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span class="px-2 py-0.5 rounded border {% if c.notify_on_handoff %}bg-emerald-950/70 text-emerald-300 border-emerald-800{% else %}bg-slate-900 text-slate-400 border-slate-700{% endif %}">
+            <span class="px-2 py-0.5 rounded-sm border font-label {% if c.notify_on_handoff %}bg-light-secondary-container text-light-on-secondary-container border-light-primary/20{% else %}bg-light-surface-container text-light-on-surface-variant border-light-outline-variant{% endif %}">
               Alerta Transbordo: {{ "ON" if c.notify_on_handoff else "OFF" }}
             </span>
-            <span class="px-2 py-0.5 rounded border {% if c.notify_on_qualified_lead %}bg-emerald-950/70 text-emerald-300 border-emerald-800{% else %}bg-slate-900 text-slate-400 border-slate-700{% endif %}">
+            <span class="px-2 py-0.5 rounded-sm border font-label {% if c.notify_on_qualified_lead %}bg-light-secondary-container text-light-on-secondary-container border-light-primary/20{% else %}bg-light-surface-container text-light-on-surface-variant border-light-outline-variant{% endif %}">
               Alerta Lead: {{ "ON" if c.notify_on_qualified_lead else "OFF" }}
             </span>
             {% if c.allow_simulator_notifications %}
-            <span class="px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-800">
+            <span class="px-2 py-0.5 rounded-sm bg-warning-container text-on-warning-container border border-warning/25 font-label">
               Simulador Dispara Real: ON
             </span>
             {% endif %}
             {% if c.notification_use_template_always %}
-            <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-200 border border-sky-800">
+            <span class="px-2 py-0.5 rounded-sm bg-info-container text-on-info-container border border-info/25 font-label">
               Sempre Template
             </span>
             {% endif %}
@@ -95,21 +99,21 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/70">
+      <div class="flex flex-wrap items-center gap-2 pt-gutter-sm border-t border-light-outline-variant">
         <button
           type="button"
           hx-get="/dashboard/clinics/{{ c.slug }}/edit"
           hx-target="#clinic-form-container"
           hx-swap="innerHTML"
           hx-indicator="#clinics-loading"
-          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          class="min-h-9 px-gutter-md py-1 rounded-md bg-light-surface-container-lowest hover:bg-light-surface-container text-light-on-surface font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
           Editar
         </button>
 
         <button
           type="button"
           onclick="selectClinicForSimulator('{{ c.slug }}')"
-          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-sky-200 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          class="min-h-9 px-gutter-md py-1 rounded-md bg-light-surface-container-lowest hover:bg-info-container text-on-info-container font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
           Testar no Simulador
         </button>
 
@@ -120,7 +124,7 @@
           hx-target="#clinics-manager-panel"
           hx-swap="innerHTML"
           hx-indicator="#clinics-loading"
-          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-emerald-300 text-xs font-semibold border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          class="min-h-9 px-gutter-md py-1 rounded-md bg-light-surface-container-lowest hover:bg-light-secondary-container text-light-primary font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
           Definir Padrão
         </button>
         {% endif %}
@@ -131,7 +135,7 @@
           hx-target="#clinics-manager-panel"
           hx-swap="innerHTML"
           hx-indicator="#clinics-loading"
-          class="min-h-[38px] px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-700 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+          class="min-h-9 px-gutter-md py-1 rounded-md bg-light-surface-container-lowest hover:bg-light-surface-container text-light-on-surface-variant font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
           {% if c.is_active %}Desativar{% else %}Ativar{% endif %}
         </button>
       </div>
@@ -139,13 +143,13 @@
     {% endfor %}
   </ul>
   {% else %}
-  <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300">
+  <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant text-body-sm text-light-on-surface-variant">
     Nenhuma clínica cadastrada ainda. Clique em "+ Nova Clínica" para criar a primeira.
   </div>
   {% endif %}
 
   <!-- Formulario de Cadastro / Edicao -->
-  <div id="clinic-form-container" class="pt-2 border-t border-slate-800">
+  <div id="clinic-form-container" class="pt-gutter-md border-t border-light-outline-variant">
     {% if form_data %}
       {% include "partials/clinic_form.html" %}
     {% endif %}

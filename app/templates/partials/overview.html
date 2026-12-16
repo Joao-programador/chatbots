@@ -1,202 +1,237 @@
-<div class="space-y-4">
-  <!-- Faixa de Saude Real do Sistema -->
-  <section aria-label="Saúde do sistema em produção" class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
-      <div class="flex items-center gap-2.5">
-        <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400" aria-hidden="true"></span>
-        <h2 class="text-sm font-semibold text-white">Servidor Ativo e Infraestrutura</h2>
+<div class="space-y-gutter-lg">
+  <!-- Contadores ocultos para sincronizar badges das sub-abas apos swap HTMX -->
+  <span id="overview-waiting-count" class="hidden">{{ metrics.human_waiting_count }}</span>
+  <span id="overview-conversations-count" class="hidden">{{ metrics.total_conversations }}</span>
+  <span id="overview-alerts-count" class="hidden">{{ notification_logs | length if notification_logs is defined else 0 }}</span>
+
+  <!-- Faixa Enxuta de 4 KPIs Operacionais Reais -->
+  <section
+    id="overview-kpis"
+    aria-label="Indicadores de operação"
+    class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-light-outline-variant">
+    <div class="px-gutter-xl py-gutter-lg space-y-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="font-body text-body-md text-light-on-surface-variant">Aguardando Humano</span>
+        <span class="font-headline text-headline-lg tabular-nums {% if metrics.human_waiting_count > 0 %}text-light-error{% else %}text-light-on-surface{% endif %}">
+          {{ metrics.human_waiting_count }}
+        </span>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-        <span class="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800">
-          Ambiente: <strong class="text-emerald-300 capitalize">{{ runtime.environment }}</strong>
-        </span>
-        <span class="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800">
-          Banco: <strong class="text-slate-100">{{ runtime.database_label }}</strong>
-        </span>
-        <span class="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800">
-          WhatsApp: <strong class="text-sky-200">{{ runtime.whatsapp_provider }}</strong>
-        </span>
-      </div>
+      <p class="font-body text-[12px] text-light-outline">Conversas pausadas para equipe</p>
     </div>
 
-    <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-      <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
-        <p class="text-slate-400 font-medium">Cadeia de Modelos Gemini</p>
-        <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-mono">
-          <span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">{{ runtime.gemini_model }}</span>
-          {% for fb_model in runtime.gemini_fallbacks %}
-          <span class="text-slate-400" aria-hidden="true">-&gt;</span>
-          <span class="px-2 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700">{{ fb_model }}</span>
-          {% endfor %}
-        </div>
+    <div class="px-gutter-xl py-gutter-lg space-y-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="font-body text-body-md text-light-on-surface-variant">Conversas Totais</span>
+        <span class="font-headline text-headline-lg text-light-on-surface tabular-nums">{{ metrics.total_conversations }}</span>
       </div>
-
-      <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-slate-400 font-medium">Eventos Meta recentes (memória)</p>
-          {% if runtime.meta_failed_count > 0 %}
-          <span class="px-2 py-0.5 rounded bg-rose-950 text-rose-200 border border-rose-800 font-semibold">
-            {{ runtime.meta_failed_count }} falha(s)
-          </span>
-          {% else %}
-          <span class="text-slate-300">{{ runtime.meta_events_count }} registro(s)</span>
-          {% endif %}
-        </div>
-        {% if runtime.latest_meta_event %}
-        <p class="text-slate-300 mt-1 truncate">
-          Último: <span class="font-mono text-slate-100">{{ runtime.latest_meta_event.kind }}</span>
-          {% if runtime.latest_meta_event.error %}
-          <span class="text-rose-200">({{ runtime.latest_meta_event.error }})</span>
-          {% endif %}
-        </p>
-        {% else %}
-        <p class="text-slate-400 mt-1">Nenhum evento Meta recebido desde o último reinício do servidor.</p>
-        {% endif %}
-      </div>
-    </div>
-  </section>
-
-  <!-- KPIs Operacionais Reais -->
-  <section aria-label="Indicadores de operação" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <p class="text-xs font-medium text-slate-400">Aguardando Humano</p>
-      <p class="text-2xl font-bold mt-1 {% if metrics.human_waiting_count > 0 %}text-rose-200{% else %}text-white{% endif %}">
-        {{ metrics.human_waiting_count }}
-      </p>
-      <p class="text-xs text-slate-400 mt-1">Conversas pausadas para equipe</p>
-    </div>
-
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <p class="text-xs font-medium text-slate-400">Conversas Totais</p>
-      <p class="text-2xl font-bold text-white mt-1">{{ metrics.total_conversations }}</p>
-      <p class="text-xs text-slate-400 mt-1">
+      <p class="font-body text-[12px] text-light-outline">
         {{ metrics.total_messages }} {% if metrics.total_messages == 1 %}mensagem trocada{% else %}mensagens trocadas{% endif %}
       </p>
     </div>
 
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <p class="text-xs font-medium text-slate-400">Leads Qualificados</p>
-      <p class="text-2xl font-bold text-emerald-300 mt-1">{{ metrics.completed_leads }}</p>
-      <p class="text-xs text-slate-400 mt-1">de {{ metrics.total_leads }} contatos iniciados</p>
+    <div class="px-gutter-xl py-gutter-lg space-y-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="font-body text-body-md text-light-on-surface-variant">Leads Qualificados</span>
+        <span class="font-headline text-headline-lg text-light-primary tabular-nums">{{ metrics.completed_leads }}</span>
+      </div>
+      <p class="font-body text-[12px] text-light-outline">de {{ metrics.total_leads }} contatos iniciados</p>
     </div>
 
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <p class="text-xs font-medium text-slate-400">Taxa de Qualificação</p>
-      <p class="text-2xl font-bold text-white mt-1">{{ metrics.conversion_rate_percent }}%</p>
-      <p class="text-xs text-slate-400 mt-1">
+    <div class="px-gutter-xl py-gutter-lg space-y-1">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="font-body text-body-md text-light-on-surface-variant">Taxa de Qualificação</span>
+        <span class="font-headline text-headline-lg text-light-primary tabular-nums">{{ metrics.conversion_rate_percent }}%</span>
+      </div>
+      <p class="font-body text-[12px] text-light-outline">
         {% if include_sandbox %}Inclui sessões Sandbox{% else %}Apenas contatos reais{% endif %}
       </p>
     </div>
   </section>
 
-  {% if metrics.top_services or metrics.handoffs_by_reason %}
-  <section aria-label="Detalhamento de demanda e transbordos" class="grid grid-cols-1 md:grid-cols-2 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-2">Serviços mais procurados</h3>
-      {% if metrics.top_services %}
-      <ul class="space-y-1.5 text-xs">
-        {% for service_name, count in metrics.top_services.items() %}
-        <li class="flex items-center justify-between py-1 border-b border-slate-800/70 last:border-b-0">
-          <span class="text-slate-200 truncate pr-2">{{ service_name }}</span>
-          <span class="font-semibold text-emerald-300">{{ count }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="text-xs text-slate-400">Nenhum serviço registrado nos leads filtrados ainda.</p>
-      {% endif %}
-    </div>
-
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wide mb-2">Motivos de transbordo</h3>
-      {% if metrics.handoffs_by_reason %}
-      <ul class="space-y-1.5 text-xs">
-        {% for reason_key, count in metrics.handoffs_by_reason.items() %}
-        <li class="flex items-center justify-between py-1 border-b border-slate-800/70 last:border-b-0">
-          <span class="text-slate-200 truncate pr-2">{{ handoff_labels.get(reason_key, reason_key) }}</span>
-          <span class="font-semibold text-rose-200">{{ count }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="text-xs text-slate-400">Nenhum transbordo registrado nos filtros atuais.</p>
-      {% endif %}
-    </div>
-  </section>
-  {% endif %}
-
-  <!-- Historico de Alertas Ativos a Recepcao (WhatsApp) -->
-  <section aria-label="Alertas ativos para a recepção" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h3 class="text-xs font-semibold text-slate-200 uppercase tracking-wide">Alertas Ativos à Recepção (WhatsApp)</h3>
-        <p class="text-[11px] text-slate-400">Auditoria de envios para a equipe e fallback automático de Template Meta (131047).</p>
+  <!-- Subpainel B: Infraestrutura, Demanda e Auditoria de Alertas Meta -->
+  <div id="op-panel-alerts" class="op-panel hidden space-y-gutter-lg">
+    <!-- Saude Real do Sistema -->
+    <section aria-label="Saúde do sistema em produção" class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-md">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-gutter-sm border-b border-light-outline-variant">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+          <h2 class="font-title text-title-md text-light-on-surface">Servidor Ativo e Infraestrutura</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-gutter-xs text-label-sm font-label text-light-on-surface-variant">
+          <span class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+            Ambiente: <strong class="text-light-primary capitalize">{{ runtime.environment }}</strong>
+          </span>
+          <span class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+            Banco: <strong class="text-light-on-surface">{{ runtime.database_label }}</strong>
+          </span>
+          <span class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+            WhatsApp: <strong class="text-on-info-container">{{ runtime.whatsapp_provider }}</strong>
+          </span>
+        </div>
       </div>
-      <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
-        {{ notification_logs | length if notification_logs is defined else 0 }} registro(s) recente(s)
-      </span>
-    </div>
 
-    {% if notification_logs %}
-    <div class="overflow-x-auto">
-      <table class="w-full text-left border-collapse text-xs">
-        <thead>
-          <tr class="border-b border-slate-800 text-slate-300">
-            <th class="py-2 pr-3">Quando</th>
-            <th class="py-2 px-2">Clínica</th>
-            <th class="py-2 px-2">Evento</th>
-            <th class="py-2 px-2">Recepção</th>
-            <th class="py-2 px-2">Modo</th>
-            <th class="py-2 pl-2 text-right">Status Meta</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for nlog in notification_logs %}
-          <tr class="border-b border-slate-800/60 last:border-b-0">
-            <td class="py-2 pr-3 text-slate-400 whitespace-nowrap font-mono text-[11px]">
-              {{ nlog.created_at.strftime("%d/%m %H:%M") if nlog.created_at else "-" }}
-            </td>
-            <td class="py-2 px-2 text-slate-200">{{ nlog.clinic_name }}</td>
-            <td class="py-2 px-2 whitespace-nowrap">
-              {% if nlog.event_type == "handoff" %}
-              <span class="px-2 py-0.5 rounded text-[11px] bg-rose-950 text-rose-200 border border-rose-800">Transbordo</span>
-              {% else %}
-              <span class="px-2 py-0.5 rounded text-[11px] bg-emerald-950 text-emerald-300 border border-emerald-800">Novo Lead</span>
-              {% endif %}
-              {% if nlog.trigger_source == "simulator" %}
-              <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-200 border border-amber-800">Simulador</span>
-              {% endif %}
-            </td>
-            <td class="py-2 px-2 font-mono text-[11px] text-slate-300">{{ nlog.recipient_phone | mask_phone }}</td>
-            <td class="py-2 px-2 text-slate-300 whitespace-nowrap">
-              {% if nlog.delivery_mode == "template" %}
-              <span class="font-mono text-[11px] text-sky-200">Template ({{ nlog.template_name or "-" }})</span>
-              {% else %}
-              <span class="text-[11px]">Texto livre</span>
-              {% endif %}
-            </td>
-            <td class="py-2 pl-2 text-right whitespace-nowrap">
-              {% if nlog.status in ["delivered", "read"] %}
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
-                {{ "Lido" if nlog.status == "read" else "Entregue" }}
-              </span>
-              {% elif nlog.status == "sent" %}
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-950 text-sky-200 border border-sky-800">Enviado</span>
-              {% elif nlog.status == "retried_template" %}
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-200 border border-amber-800">131047 -&gt; Template</span>
-              {% else %}
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950 text-rose-200 border border-rose-800" title="{{ nlog.error_message or '' }}">
-                Falha{% if nlog.error_code %} ({{ nlog.error_code }}){% endif %}
-              </span>
-              {% endif %}
-            </td>
-          </tr>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md text-body-sm">
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-1.5">
+          <p class="font-label text-label-sm text-light-on-surface-variant uppercase">Cadeia de Modelos Gemini</p>
+          <div class="flex flex-wrap items-center gap-1.5 font-mono text-mono-sm">
+            <span class="px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container border border-light-primary/20">
+              {{ runtime.gemini_model }}
+            </span>
+            {% for fb_model in runtime.gemini_fallbacks %}
+            <span class="text-light-outline" aria-hidden="true">-&gt;</span>
+            <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant">
+              {{ fb_model }}
+            </span>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="font-label text-label-sm text-light-on-surface-variant uppercase">Eventos Meta recentes (memória)</p>
+            {% if runtime.meta_failed_count > 0 %}
+            <span class="px-2 py-0.5 rounded-sm bg-light-error-container text-light-on-error-container font-label text-label-sm">
+              {{ runtime.meta_failed_count }} falha(s)
+            </span>
+            {% else %}
+            <span class="font-mono text-mono-sm text-light-on-surface-variant">{{ runtime.meta_events_count }} registro(s)</span>
+            {% endif %}
+          </div>
+          {% if runtime.latest_meta_event %}
+          <p class="text-light-on-surface-variant truncate">
+            Último: <span class="font-mono text-mono-sm text-light-on-surface">{{ runtime.latest_meta_event.kind }}</span>
+            {% if runtime.latest_meta_event.error %}
+            <span class="text-light-error">({{ runtime.latest_meta_event.error }})</span>
+            {% endif %}
+          </p>
+          {% else %}
+          <p class="text-light-on-surface-variant">Nenhum evento Meta recebido desde o último reinício do servidor.</p>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    {% if metrics.top_services or metrics.handoffs_by_reason %}
+    <section aria-label="Detalhamento de demanda e transbordos" class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+      <div class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-sm">
+        <h3 class="font-label text-label-sm text-light-on-surface-variant uppercase">Serviços mais procurados</h3>
+        {% if metrics.top_services %}
+        <ul class="divide-y divide-light-outline-variant text-body-sm">
+          {% for service_name, count in metrics.top_services.items() %}
+          <li class="flex items-center justify-between py-2">
+            <span class="text-light-on-surface truncate pr-2">{{ service_name }}</span>
+            <span class="font-label text-label-lg text-light-primary tabular-nums">{{ count }}</span>
+          </li>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <p class="text-xs text-slate-400">Nenhum alerta para a recepção registrado para os filtros atuais.</p>
+        </ul>
+        {% else %}
+        <p class="text-body-sm text-light-on-surface-variant">Nenhum serviço registrado nos leads filtrados ainda.</p>
+        {% endif %}
+      </div>
+
+      <div class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-sm">
+        <h3 class="font-label text-label-sm text-light-on-surface-variant uppercase">Motivos de transbordo</h3>
+        {% if metrics.handoffs_by_reason %}
+        <ul class="divide-y divide-light-outline-variant text-body-sm">
+          {% for reason_key, count in metrics.handoffs_by_reason.items() %}
+          <li class="flex items-center justify-between py-2">
+            <span class="text-light-on-surface truncate pr-2">{{ handoff_labels.get(reason_key, reason_key) }}</span>
+            <span class="font-label text-label-lg text-light-error tabular-nums">{{ count }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-body-sm text-light-on-surface-variant">Nenhum transbordo registrado nos filtros atuais.</p>
+        {% endif %}
+      </div>
+    </section>
     {% endif %}
-  </section>
+
+    <!-- Historico de Alertas Ativos a Recepcao (WhatsApp) -->
+    <section aria-label="Alertas ativos para a recepção" class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+      <div class="px-gutter-xl py-gutter-lg border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-headline text-headline-md text-light-on-surface">Alertas Ativos à Recepção (WhatsApp)</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">
+            Auditoria de envios para a equipe e fallback automático de Template Meta (131047).
+          </p>
+        </div>
+        <span class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">
+          {{ notification_logs | length if notification_logs is defined else 0 }} registro(s) recente(s)
+        </span>
+      </div>
+
+      {% if notification_logs %}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+            <tr>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Quando</th>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Clínica</th>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Evento</th>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Recepção</th>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Modo</th>
+              <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase text-right">Status Meta</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-light-outline-variant">
+            {% for nlog in notification_logs %}
+            <tr class="hover:bg-light-surface-container-low transition-colors">
+              <td class="px-gutter-lg py-gutter-md text-light-on-surface-variant whitespace-nowrap font-mono text-mono-sm">
+                {{ nlog.created_at.strftime("%d/%m %H:%M") if nlog.created_at else "-" }}
+              </td>
+              <td class="px-gutter-lg py-gutter-md text-body-sm text-light-on-surface">{{ nlog.clinic_name }}</td>
+              <td class="px-gutter-lg py-gutter-md whitespace-nowrap">
+                {% if nlog.event_type == "handoff" %}
+                <span class="px-2 py-0.5 rounded-sm text-label-sm font-label bg-light-error-container text-light-on-error-container">Transbordo</span>
+                {% else %}
+                <span class="px-2 py-0.5 rounded-sm text-label-sm font-label bg-light-secondary-container text-light-on-secondary-container">Novo Lead</span>
+                {% endif %}
+                {% if nlog.trigger_source == "simulator" %}
+                <span class="ml-1 px-1.5 py-0.5 rounded-sm text-[10px] font-label bg-warning-container text-on-warning-container">Simulador</span>
+                {% endif %}
+              </td>
+              <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface-variant">{{ nlog.recipient_phone | mask_phone }}</td>
+              <td class="px-gutter-lg py-gutter-md text-body-sm text-light-on-surface-variant whitespace-nowrap">
+                {% if nlog.delivery_mode == "template" %}
+                <span class="font-mono text-mono-sm text-on-info-container">Template ({{ nlog.template_name or "-" }})</span>
+                {% else %}
+                <span>Texto livre</span>
+                {% endif %}
+              </td>
+              <td class="px-gutter-lg py-gutter-md text-right whitespace-nowrap">
+                {% if nlog.status in ["delivered", "read"] %}
+                <span class="inline-flex items-center gap-1.5 text-label-sm font-label text-light-primary">
+                  <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+                  <span>{{ "Lido" if nlog.status == "read" else "Entregue" }}</span>
+                </span>
+                {% elif nlog.status == "sent" %}
+                <span class="inline-flex items-center gap-1.5 text-label-sm font-label text-on-info-container">
+                  <span class="w-1.5 h-1.5 rounded-full bg-info" aria-hidden="true"></span>
+                  <span>Enviado</span>
+                </span>
+                {% elif nlog.status == "retried_template" %}
+                <span class="inline-flex items-center gap-1.5 text-label-sm font-label text-on-warning-container">
+                  <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+                  <span>131047 -&gt; Template</span>
+                </span>
+                {% else %}
+                <span class="inline-flex items-center gap-1.5 text-label-sm font-label text-light-error" title="{{ nlog.error_message or '' }}">
+                  <span class="w-1.5 h-1.5 rounded-full bg-light-error" aria-hidden="true"></span>
+                  <span>Falha{% if nlog.error_code %} ({{ nlog.error_code }}){% endif %}</span>
+                </span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="p-gutter-xl text-center text-body-sm text-light-on-surface-variant">
+        Nenhum alerta para a recepção registrado para os filtros atuais.
+      </div>
+      {% endif %}
+    </section>
+  </div>
 </div>

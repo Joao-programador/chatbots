@@ -1,22 +1,22 @@
-<div class="space-y-4">
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800">
+<div class="space-y-gutter-xl">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-gutter-md border-b border-light-outline-variant">
     <div>
-      <h2 class="text-base font-semibold text-white">Usuários do Painel (Agência & Clínicas)</h2>
-      <p class="text-xs text-slate-300">
+      <h2 class="font-headline text-headline-md text-light-on-surface">Usuários do Painel (Agência &amp; Clínicas)</h2>
+      <p class="font-body text-body-sm text-light-on-surface-variant">
         Crie operadores vinculados a uma clínica específica ou administradores da agência.
       </p>
     </div>
-    <span id="users-loading" class="htmx-indicator text-xs text-emerald-300">Processando...</span>
+    <span id="users-loading" class="htmx-indicator font-label text-label-sm text-light-primary">Processando...</span>
   </div>
 
   {% if status_message %}
-  <div role="status" class="p-3 rounded-lg bg-emerald-950 border border-emerald-800 text-xs text-emerald-200">
+  <div role="status" class="p-gutter-md rounded-md bg-light-secondary-container border border-light-primary/25 text-body-sm text-light-on-secondary-container">
     {{ status_message }}
   </div>
   {% endif %}
 
   {% if error_message %}
-  <div role="alert" class="p-3 rounded-lg bg-rose-950 border border-rose-800 text-xs text-rose-200">
+  <div role="alert" class="p-gutter-md rounded-md bg-light-error-container border border-light-error/30 text-body-sm text-light-on-error-container">
     {{ error_message }}
   </div>
   {% endif %}
@@ -26,43 +26,43 @@
     hx-target="#admin-users-panel"
     hx-swap="innerHTML"
     hx-indicator="#users-loading"
-    class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+    class="p-gutter-lg rounded-xl bg-light-surface-container-low border border-light-outline-variant grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-end">
     <div class="md:col-span-3 space-y-1">
-      <label class="block text-[11px] font-medium text-slate-300">Usuário</label>
+      <label class="block font-label text-label-sm text-light-on-surface-variant">Usuário</label>
       <input
         type="text"
         name="username"
         required
         placeholder="ex: clinica_sorriso"
-        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        class="w-full min-h-10 px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
     </div>
 
     <div class="md:col-span-3 space-y-1">
-      <label class="block text-[11px] font-medium text-slate-300">Senha (mín. 10 caract.)</label>
+      <label class="block font-label text-label-sm text-light-on-surface-variant">Senha (mín. 10 caract.)</label>
       <input
         type="password"
         name="password"
         required
         minlength="10"
         placeholder="Senha forte"
-        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        class="w-full min-h-10 px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
     </div>
 
     <div class="md:col-span-2 space-y-1">
-      <label class="block text-[11px] font-medium text-slate-300">Papel</label>
+      <label class="block font-label text-label-sm text-light-on-surface-variant">Papel</label>
       <select
         name="role"
-        class="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        class="w-full min-h-10 px-2.5 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
         <option value="clinic_operator">Operador Clínica</option>
         <option value="agency_admin">Agência Admin</option>
       </select>
     </div>
 
     <div class="md:col-span-2 space-y-1">
-      <label class="block text-[11px] font-medium text-slate-300">Clínica (se operador)</label>
+      <label class="block font-label text-label-sm text-light-on-surface-variant">Clínica (se operador)</label>
       <select
         name="clinic_id"
-        class="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400">
+        class="w-full min-h-10 px-2.5 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
         <option value="">— Nenhuma —</option>
         {% for c in clinics %}
         <option value="{{ c.id }}">{{ c.name }}</option>
@@ -73,52 +73,74 @@
     <div class="md:col-span-2">
       <button
         type="submit"
-        class="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+        class="w-full min-h-10 px-gutter-md py-1.5 rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg transition-colors cursor-pointer">
         Criar Usuário
       </button>
     </div>
   </form>
 
   {% if users %}
-  <ul class="space-y-2" role="list">
-    {% for u in users %}
-    <li class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-      <div class="space-y-0.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-semibold text-white">{{ u.username }}</span>
-          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-slate-800 text-slate-200 border border-slate-700">
-            {{ "Agência Admin" if u.role == "agency_admin" else "Operador Clínica" }}
-          </span>
-          {% if u.is_active %}
-          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-emerald-950 text-emerald-300 border border-emerald-800">Ativo</span>
-          {% else %}
-          <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-rose-950 text-rose-300 border border-rose-800">Desativado</span>
-          {% endif %}
-        </div>
-        <p class="text-[11px] text-slate-400">
-          {% if u.clinic %}
-          Clínica: <span class="text-slate-200">{{ u.clinic.name }}</span> ({{ u.clinic.slug }})
-          {% else %}
-          Acesso global multi-clínicas
-          {% endif %}
-        </p>
-      </div>
-
-      {% if current_user_id != u.id %}
-      <button
-        type="button"
-        hx-post="/admin/users/{{ u.id }}/toggle-active"
-        hx-target="#admin-users-panel"
-        hx-swap="innerHTML"
-        hx-indicator="#users-loading"
-        class="min-h-[34px] px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-slate-700 cursor-pointer">
-        {{ "Desativar" if u.is_active else "Reativar" }}
-      </button>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
+  <div class="rounded-xl border border-light-outline-variant overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+          <tr>
+            <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Usuário</th>
+            <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Papel</th>
+            <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Escopo</th>
+            <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase">Status</th>
+            <th class="px-gutter-lg py-gutter-md font-label text-label-sm text-light-on-surface-variant uppercase text-right">Ação</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-light-outline-variant bg-light-surface-container-lowest">
+          {% for u in users %}
+          <tr class="hover:bg-light-surface-container-low transition-colors">
+            <td class="px-gutter-lg py-gutter-md font-title text-title-md text-light-on-surface">{{ u.username }}</td>
+            <td class="px-gutter-lg py-gutter-md font-mono text-mono-sm {% if u.role == 'agency_admin' %}text-on-info-container{% else %}text-light-on-surface-variant{% endif %}">
+              {{ "Agência Admin" if u.role == "agency_admin" else "Operador Clínica" }}
+            </td>
+            <td class="px-gutter-lg py-gutter-md font-body text-body-sm text-light-on-surface-variant">
+              {% if u.clinic %}
+              <span class="text-light-on-surface font-medium">{{ u.clinic.name }}</span> ({{ u.clinic.slug }})
+              {% else %}
+              Acesso global multi-clínicas
+              {% endif %}
+            </td>
+            <td class="px-gutter-lg py-gutter-md whitespace-nowrap">
+              {% if u.is_active %}
+              <span class="inline-flex items-center gap-1.5 font-label text-label-lg text-light-primary">
+                <span class="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true"></span>
+                <span>Ativo</span>
+              </span>
+              {% else %}
+              <span class="inline-flex items-center gap-1.5 font-label text-label-lg text-light-error">
+                <span class="w-1.5 h-1.5 rounded-full bg-light-error" aria-hidden="true"></span>
+                <span>Desativado</span>
+              </span>
+              {% endif %}
+            </td>
+            <td class="px-gutter-lg py-gutter-md text-right whitespace-nowrap">
+              {% if current_user_id != u.id %}
+              <button
+                type="button"
+                hx-post="/admin/users/{{ u.id }}/toggle-active"
+                hx-target="#admin-users-panel"
+                hx-swap="innerHTML"
+                hx-indicator="#users-loading"
+                class="min-h-8 px-gutter-md py-1 rounded-md bg-light-surface-container-lowest hover:bg-light-surface-container text-light-on-surface font-label text-label-sm border border-light-outline-variant cursor-pointer transition-colors">
+                {{ "Desativar" if u.is_active else "Reativar" }}
+              </button>
+              {% else %}
+              <span class="text-[11px] text-light-outline">Sessão atual</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
   {% else %}
-  <p class="text-xs text-slate-400">Nenhum usuário cadastrado no banco.</p>
+  <p class="font-body text-body-sm text-light-on-surface-variant">Nenhum usuário cadastrado no banco.</p>
   {% endif %}
 </div>

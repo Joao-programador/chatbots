@@ -1,65 +1,65 @@
 {% if mode == "staff_from_me" %}
-<div class="flex justify-start mb-2">
-  <div class="bg-sky-950 border border-sky-800 text-slate-100 text-xs rounded-xl px-4 py-3 max-w-[85%]">
-    <div class="text-[11px] font-semibold text-sky-200 uppercase tracking-wider mb-1">
-      Recepcionista da Clínica (fromMe)
-    </div>
-    <p class="leading-relaxed whitespace-pre-line break-words">{{ cleaned }}</p>
+<div class="flex flex-col items-end ml-auto max-w-lg mb-2">
+  <span class="font-label text-label-sm text-on-info-container mb-1">Recepcionista da Clínica (fromMe)</span>
+  <div class="rounded-lg rounded-tr-sm bg-info-container text-on-info-container px-gutter-md py-gutter-sm">
+    <p class="font-body text-body-md leading-relaxed whitespace-pre-line break-words">{{ cleaned }}</p>
   </div>
 </div>
 <div class="my-3 text-center">
-  <span class="inline-block text-xs bg-amber-950 text-amber-200 border border-amber-800 px-3.5 py-1.5 rounded-lg">
-    <strong>Robô Pausado:</strong> A recepcionista assumiu a conversa. Para reativar o bot, envie <code>#reativar</code>.
+  <span class="inline-block font-body text-body-sm bg-warning-container text-on-warning-container border border-warning/25 px-gutter-md py-1.5 rounded-md">
+    <strong>Robô Pausado:</strong> A recepcionista assumiu a conversa. Para reativar o bot, envie <code class="font-mono">#reativar</code>.
   </span>
 </div>
 {% elif mode == "reactivated" %}
-<div class="flex justify-end mb-2">
-  <div class="bg-slate-800 text-white text-xs rounded-xl px-3.5 py-2 max-w-[80%] font-mono border border-slate-700">
+<div class="flex flex-col items-end ml-auto max-w-lg mb-2">
+  <div class="rounded-lg bg-light-surface-container text-light-on-surface border border-light-outline-variant font-mono text-mono-sm px-gutter-md py-2">
     <p>{{ cleaned }}</p>
   </div>
 </div>
 <div class="my-3 text-center">
-  <span class="inline-block text-xs bg-emerald-950 text-emerald-200 border border-emerald-800 px-3.5 py-1.5 rounded-lg">
+  <span class="inline-block font-body text-body-sm bg-light-secondary-container text-light-on-secondary-container border border-light-primary/25 px-gutter-md py-1.5 rounded-md">
     <strong>Robô Reativado com Sucesso!</strong> O assistente virtual voltou a responder automaticamente.
   </span>
 </div>
 {% else %}
-<div class="flex justify-end mb-3">
-  <div class="bg-emerald-700 text-white text-xs rounded-xl px-4 py-2.5 max-w-[80%]">
-    <p class="whitespace-pre-line break-words">{{ cleaned }}</p>
+<div class="flex flex-col items-start max-w-lg mb-2">
+  <span class="font-label text-label-sm text-light-on-surface-variant mb-1">Paciente (Simulado)</span>
+  <div class="rounded-lg rounded-tl-sm bg-light-surface-container-lowest border border-light-outline-variant px-gutter-md py-gutter-sm">
+    <p class="font-body text-body-md text-light-on-surface whitespace-pre-line break-words">{{ cleaned }}</p>
   </div>
 </div>
 
 {% if response.handoff %}
 <div class="my-2.5 text-center">
-  <span class="inline-block text-xs bg-rose-950 text-rose-200 border border-rose-800 px-3.5 py-1.5 rounded-lg">
-    <strong>Transbordo Acionado:</strong> {{ response.handoff_reason }} | Robô pausado para atendimento humano.
+  <span class="inline-block font-body text-body-sm bg-light-error-container text-light-on-error-container border border-light-error/25 px-gutter-md py-1.5 rounded-md">
+    <strong>Transbordo Acionado:</strong> {{ response.handoff_reason }} · Robô pausado para atendimento humano.
   </span>
 </div>
 {% endif %}
 
-<div class="flex flex-col items-start mb-4">
-  <div class="bg-slate-800 text-slate-100 text-xs rounded-xl px-4 py-3 max-w-[85%] border border-slate-700 leading-relaxed whitespace-pre-line break-words">
-    {{ response.reply }}
+<div class="flex flex-col items-end ml-auto max-w-lg mb-4">
+  <span class="font-label text-label-sm text-light-primary mb-1">Assistente IA (Sandbox)</span>
+  <div class="rounded-lg rounded-tr-sm bg-light-secondary-container text-light-on-secondary-container px-gutter-md py-gutter-sm space-y-1.5">
+    <p class="font-body text-body-md leading-relaxed whitespace-pre-line break-words">{{ response.reply }}</p>
   </div>
 
-  <div class="mt-1.5 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-300 flex flex-wrap gap-2 items-center">
-    <span>Intenção: <strong class="text-sky-200">{{ response.intent }}</strong></span>
+  <div class="mt-1.5 px-gutter-md py-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-md font-mono text-[11px] text-light-on-surface-variant flex flex-wrap gap-2 items-center justify-end">
+    <span>Intenção: <strong class="text-on-info-container">{{ response.intent }}</strong></span>
     <span aria-hidden="true">|</span>
     <span>
       Transbordo:
       {% if response.handoff %}
-      <strong class="text-rose-200">SIM ({{ response.handoff_reason }})</strong>
+      <strong class="text-light-error">SIM ({{ response.handoff_reason }})</strong>
       {% else %}
-      <strong class="text-emerald-300">NÃO</strong>
+      <strong class="text-light-primary">NÃO</strong>
       {% endif %}
     </span>
     <span aria-hidden="true">|</span>
-    <span>Lead: <strong class="text-slate-100">{{ response.lead_fields.name or "Pendente" }}</strong> ({{ response.lead_fields.desired_service or "A definir" }})</span>
+    <span>Lead: <strong class="text-light-on-surface">{{ response.lead_fields.name or "Pendente" }}</strong> ({{ response.lead_fields.desired_service or "A definir" }})</span>
   </div>
 
   {% if notification_feedback %}
-  <div class="mt-1.5 px-3 py-1.5 rounded-lg text-[11px] border {% if notification_feedback.kind == 'sent' %}bg-emerald-950/80 border-emerald-800 text-emerald-200{% elif notification_feedback.kind in ['blocked', 'failed'] %}bg-rose-950/80 border-rose-800 text-rose-200{% elif notification_feedback.kind == 'partial' %}bg-amber-950/80 border-amber-800 text-amber-200{% else %}bg-slate-950 border-slate-800 text-slate-300{% endif %}">
+  <div class="mt-1.5 px-gutter-md py-1.5 rounded-md text-[11px] border {% if notification_feedback.kind == 'sent' %}bg-light-secondary-container border-light-primary/25 text-light-on-secondary-container{% elif notification_feedback.kind in ['blocked', 'failed'] %}bg-light-error-container border-light-error/25 text-light-on-error-container{% elif notification_feedback.kind == 'partial' %}bg-warning-container border-warning/25 text-on-warning-container{% else %}bg-light-surface-container-low border-light-outline-variant text-light-on-surface-variant{% endif %}">
     <strong>Alerta Recepção:</strong> {{ notification_feedback.message }}
   </div>
   {% endif %}
